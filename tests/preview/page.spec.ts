@@ -18,9 +18,25 @@
  * saved-commits-only honesty note. Error states (missing slug, stalled
  * connection, malformed slug) are asserted in Traditional Chinese.
  */
-import { expect, test, type Page } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 
 const EXPECTED_H2 = ['這篇文章適合誰？', '先理解一個核心觀念', '拍攝步驟', '設定參考', '延伸練習', '結語'];
+
+function renderedStructure(body: Locator) {
+  return body.evaluate((element) => ({
+    headings: [...element.querySelectorAll('h2, h3, h4')].map((heading) => ({
+      tag: heading.tagName,
+      text: heading.textContent,
+      id: heading.id,
+      anchor: heading.querySelector('a')?.getAttribute('href')
+    })),
+    callouts: [...element.querySelectorAll('aside[data-type]')].map((aside) => aside.getAttribute('data-type')),
+    images: [...element.querySelectorAll('figure img')].map((img) => img.getAttribute('alt')),
+    links: [...element.querySelectorAll('a[href]')].map((link) => link.getAttribute('href')),
+    tableRows: [...element.querySelectorAll('table tr')].map((row) => row.textContent)
+  }));
+}
 
 // Minimal stubbed article for the mobile readable-render check: no cover,
 // no images, so the only GitHub traffic is the stubbed MDX fetch.
@@ -50,11 +66,41 @@ const MOBILE_FIXTURE_MDX = [
 const STUB_PNG_B64 =
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
 
+test.beforeEach(async ({ page }, info) => {
+  if (!info.tags.includes('@live')) {
+    // Individual tests register their fixtures after this catch-all.
+    await page.route(/^https:\/\/(api\.github\.com|raw\.githubusercontent\.com)\//, (route) => route.abort());
+  }
+});
+
 test.describe('preview renders committed article like production', () => {
+  test('rendered structure matches the tutorial for the same committed MDX', async ({ page }) => {
+    const mdx = readFileSync('content/articles/example.mdx', 'utf8');
+    await page.route('https://api.github.com/**/contents/content/articles/example.mdx?*', (route) =>
+      route.fulfill({
+        contentType: 'text/plain; charset=utf-8',
+        headers: { 'Access-Control-Allow-Origin': '*' },
+        body: mdx
+      })
+    );
+    await page.goto('/tutorial/example');
+    const tutorialBody = page.getByRole('heading', { name: EXPECTED_H2[0], exact: true }).locator('..');
+    await expect(tutorialBody.locator('h2')).toHaveText(EXPECTED_H2);
+    const tutorial = await renderedStructure(tutorialBody);
+    expect(tutorial.callouts).toHaveLength(2);
+    expect(tutorial.images).toHaveLength(1);
+    expect(tutorial.tableRows.length).toBeGreaterThan(1);
+
+    await page.goto('/preview?slug=example&branch=main');
+    const previewBody = page.locator('[data-preview-body]');
+    await expect(previewBody.locator('h2')).toHaveText(EXPECTED_H2);
+    expect(await renderedStructure(previewBody)).toEqual(tutorial);
+  });
+
   // LIVE-ONLY (quota-dependent): the single live happy-path test in this
   // file. Hits the real api.github.com; fails with the honest zh-TW quota
   // message (not an app bug) when the 60/hr unauthenticated quota is spent.
-  test('desktop: full structure, noindex, honesty note', async ({ page }) => {
+  test('desktop: full structure, noindex, honesty note', { tag: '@live' }, async ({ page }) => {
     await page.goto('/preview?slug=example&branch=main');
     const article = page.locator('[data-preview-article="example"]');
     await expect(article).toBeVisible({ timeout: 60_000 });

@@ -17,6 +17,8 @@
     "test:admin:guards": "playwright test tests/keystatic/github-guards.spec.ts tests/keystatic/workflow-cleanup.spec.ts",
     "test:admin:local": "playwright test -c playwright.local.config.ts",
     "test:admin": "npm run test:admin:guards && npm run test:admin:local && tsx scripts/test_admin_workflow.ts",
+    "test:preview": "playwright test tests/preview/consistency.spec.ts && playwright test -c playwright.preview.config.ts --grep-invert @live",
+    "test:preview:live": "playwright test -c playwright.preview.config.ts --project desktop --grep @live",
     "test:contact:unit": "tsx --test tests/contact/request.test.ts tests/contact/config.test.ts",
     "test:contact:browser": "playwright test -c playwright.contact.config.ts",
     "test:contact:no-key": "playwright test -c playwright.contact.unconfigured.config.ts",
