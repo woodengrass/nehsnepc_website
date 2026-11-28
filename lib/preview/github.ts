@@ -129,7 +129,7 @@ export async function fetchCommittedMdx(
   }
   let sawRateLimit = false;
   for (const ext of ['mdx', 'md'] as const) {
-    const { response, body } = await fetchWithTimeout(
+    const { response, body } = await fetchWithTimeout<string | boolean>(
       contentsUrl(slug, ext, branch),
       { Accept: 'application/vnd.github.raw' },
       (response) => response.ok ? response.text() : isRateLimitResponse(response),
