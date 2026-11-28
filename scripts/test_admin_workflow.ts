@@ -7,7 +7,7 @@
  *   0. snapshot hashes/paths + preflight (all fixed ports free)
  *   1. seed the draft fixture; gateway copy + keystatic previewUrl asserts
  *   2. local admin:dev loopback: serves /admin, never rewrites content; stop
- *   3. FAILURE CASE: invalid MDX fixture -> `npm run build` must exit nonzero
+ *   3. FAILURE CASE: invalid MDX fixture -> `pnpm build` must exit nonzero
  *   4. DRAFT phase: draft:true fixture -> fresh build -> prod start ->
  *      assert ABSENT from route/index/category/sitemap/RSS (+ /admin + robots
  *      still serve) -> stop
@@ -556,8 +556,8 @@ async function main(): Promise<void> {
     log('phase 3: invalid MDX failure case');
     writeFileSync(INVALID_FILE, invalidBody(), { encoding: 'utf8', flag: 'wx' });
     ownsInvalidFixture = true;
-    const npmCmd = process.platform === 'win32' ? 'npm.cmd' : 'npm';
-    const invalidRun = await run(npmCmd, ['run', 'build'], { allowNonZero: true });
+    const pnpmCmd = process.platform === 'win32' ? 'pnpm.cmd' : 'pnpm';
+    const invalidRun = await run(pnpmCmd, ['build'], { allowNonZero: true });
     rmSync(INVALID_FILE, { force: true });
     ownsInvalidFixture = false;
     if (invalidRun.exit === 0) throw new Error('phase 3: invalid MDX build unexpectedly succeeded');
@@ -573,7 +573,7 @@ async function main(): Promise<void> {
     // Phase 4: DRAFT — fresh build, absent on all five surfaces.
     log('phase 4: draft absence proof');
     rmSync(NEXT_DIR, { recursive: true, force: true });
-    const draftBuild = await run(npmCmd, ['run', 'build']);
+    const draftBuild = await run(pnpmCmd, ['build']);
     const nextBin = path.join(ROOT, 'node_modules', 'next', 'dist', 'bin', 'next');
     prodServer = await startServer(
       nodeBin,
@@ -595,7 +595,7 @@ async function main(): Promise<void> {
     log('phase 5: published inclusion proof');
     writeFileSync(FIXTURE_FILE, fixtureBody(false), 'utf8');
     rmSync(NEXT_DIR, { recursive: true, force: true });
-    const publishedBuild = await run(npmCmd, ['run', 'build']);
+    const publishedBuild = await run(pnpmCmd, ['build']);
     prodServer = await startServer(
       nodeBin,
       [nextBin, 'start', '-p', String(PUBLISHED_PORT), '--hostname', '127.0.0.1'],
@@ -616,8 +616,7 @@ async function main(): Promise<void> {
     // server: gateway + publication surfaces + bundle isolation, desktop +
     // mobile projects).
     log('phase 6: production playwright smoke');
-    const npxCmd = process.platform === 'win32' ? 'npx.cmd' : 'npx';
-    const smoke = await run(npxCmd, ['playwright', 'test', '-c', 'playwright.production.config.ts'], { timeoutMs: TEN_MINUTES_MS });
+    const smoke = await run(pnpmCmd, ['exec', 'playwright', 'test', '-c', 'playwright.production.config.ts'], { timeoutMs: TEN_MINUTES_MS });
     await assertPortsReleased([SMOKE_PORT], 'playwright-smoke');
     const phase6 = { exit: smoke.exit };
     writePhase('06-production-smoke', phase6);

@@ -30,7 +30,7 @@ export default defineConfig({
     { name: 'mobile', use: { ...devices['Pixel 5'], viewport: { width: 390, height: 844 } } }
   ],
   webServer: {
-    command: `npx next start -p ${PORT} --hostname 127.0.0.1`,
+    command: `pnpm exec next start -p ${PORT} --hostname 127.0.0.1`,
     url: `${BASE_URL}/admin`,
     reuseExistingServer: false,
     timeout: 120_000,
