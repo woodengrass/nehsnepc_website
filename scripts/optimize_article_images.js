@@ -2,8 +2,8 @@
  * Article image pipeline (ADR-0004, editor-managed only).
  *
  * Discovers versioned sources under `assets/articles/` (recursive), rejects
- * traversal/symlinks/unsupported types/over-budget files with warnings
- * (exit 0), and mirrors each source 1:1 to a fallback under
+ * traversal/symlinks/unsupported types/over-budget files (fatal when an
+ * article references the source), and mirrors each source 1:1 to a fallback under
  * `public/images/generated/articles/<rel>` plus width-suffixed AVIF + WebP
  * derivatives beside it, using the hero/satellite Sharp params verbatim
  * (avif q50 effort5 4:4:4 / webp q72 effort6).
@@ -19,7 +19,7 @@
  * `public/images/generated/articles.manifest.json`, from which `TutorialCover`
  * and `Figure` derive their srcsets. Unchanged sources (mtimeMs + size) are
  * skipped so warm restarts stay instant and committed non-article binaries
- * are never touched. Exit 1 only on Sharp/parse/write failure.
+ * are never touched. Exit 1 on a rejected reference or Sharp/parse/write failure.
  * Orphan pruning is opt-in via `--prune` (default off).
  *
  * Other families (hero/contact/logo/exposure/satellite) stay owned by
@@ -31,13 +31,18 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { createProcessor } from '@mdx-js/mdx';
+import matter from 'gray-matter';
+import remarkGfm from 'remark-gfm';
 import sharp from 'sharp';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(here, '..');
+const ARTICLES_DIR = path.join(ROOT, 'content', 'articles');
 const SOURCE_ROOT = path.join(ROOT, 'assets', 'articles');
 const OUTPUT_DIR = path.join(ROOT, 'public', 'images', 'generated', 'articles');
 const MANIFEST_PATH = path.join(ROOT, 'public', 'images', 'generated', 'articles.manifest.json');
+const GENERATED_PREFIX = '/images/generated/articles/';
 
 const CANDIDATE_WIDTHS = [640, 1280, 1920];
 const FALLBACK_MAX_WIDTH = 1920;
@@ -62,6 +67,10 @@ function discoverFiles() {
   const found = [];
   if (!fs.existsSync(SOURCE_ROOT)) {
     warn(`source root missing (nothing to do): ${path.relative(ROOT, SOURCE_ROOT)}`);
+    return found;
+  }
+  if (fs.lstatSync(SOURCE_ROOT).isSymbolicLink()) {
+    warn(`symlink skipped (never followed): ${path.relative(ROOT, SOURCE_ROOT)}`);
     return found;
   }
   const rootReal = fs.realpathSync(SOURCE_ROOT);
@@ -128,6 +137,53 @@ function discoverFiles() {
     }
   }
   return found.sort((a, b) => (a.rel < b.rel ? -1 : 1));
+}
+
+function referencedImages(content, cover, parser) {
+  const images = [cover];
+  const definitions = new Map();
+  const imageReferences = new Set();
+  const nodes = [parser.parse(content)];
+  while (nodes.length > 0) {
+    const node = nodes.pop();
+    if (node.children) nodes.push(...node.children);
+    if (node.type === 'image') images.push(node.url);
+    if (node.type === 'imageReference') imageReferences.add(node.identifier);
+    if (node.type === 'definition') definitions.set(node.identifier, node.url);
+    if (node.type !== 'mdxJsxFlowElement' && node.type !== 'mdxJsxTextElement') continue;
+    const attribute = { Figure: 'src', img: 'src', Model3D: 'poster' }[node.name];
+    if (!attribute) continue;
+    const value = node.attributes.find((item) => item.name === attribute)?.value;
+    images.push(typeof value === 'string' ? value : value?.data?.estree?.body[0]?.expression?.value);
+  }
+  for (const identifier of imageReferences) images.push(definitions.get(identifier));
+  return images;
+}
+
+function checkReferencedSources(entries) {
+  if (!fs.existsSync(ARTICLES_DIR)) return;
+  const parser = createProcessor({ remarkPlugins: [remarkGfm] });
+  const available = new Set(entries.map(({ rel }) => rel));
+  const files = fs.readdirSync(ARTICLES_DIR, { withFileTypes: true });
+  for (const file of files) {
+    if (file.isDirectory() || !/\.mdx?$/.test(file.name)) continue;
+    const article = path.join(ARTICLES_DIR, file.name);
+    const articlePath = path.relative(ROOT, article).split(path.sep).join('/');
+    try {
+      const { data, content } = matter(fs.readFileSync(article, 'utf8'));
+      for (const image of new Set(referencedImages(content, data.cover, parser))) {
+        if (typeof image !== 'string' || !image.trim().startsWith(GENERATED_PREFIX)) continue;
+        const value = image.trim();
+        const rel = value.slice(GENERATED_PREFIX.length).split(/[?#]/, 1)[0];
+        if (available.has(rel)) continue;
+        summary.failed += 1;
+        console.error(`[images:articles] ERROR ${articlePath}: ${value} cannot be generated from ${path.join('assets', 'articles', rel)}`);
+      }
+    } catch (error) {
+      summary.failed += 1;
+      console.error(`[images:articles] ERROR ${articlePath}: unable to read image references: ${error.message}`);
+    }
+  }
 }
 
 function readManifest() {
@@ -200,7 +256,7 @@ async function processFile(entry) {
 
   const outputs = [];
   // Fallback at the exact serialized path (same rel as the source).
-  const fallbackName = `${base}${ext}`;
+  const fallbackName = file;
   const fallbackWidth = Math.min(intrinsic, FALLBACK_MAX_WIDTH);
   try {
     await encodeFallback(sharp(entry.abs).resize({ width: fallbackWidth, withoutEnlargement: true }), ext).toFile(
@@ -235,9 +291,14 @@ async function processFile(entry) {
 }
 
 async function main() {
+  const entries = discoverFiles();
+  checkReferencedSources(entries);
+  if (summary.failed > 0) {
+    process.exitCode = 1;
+    return;
+  }
   fs.mkdirSync(OUTPUT_DIR, { recursive: true });
   const manifest = readManifest();
-  const entries = discoverFiles();
   const seen = new Set();
 
   for (const entry of entries) {
@@ -246,7 +307,7 @@ async function main() {
     if (prev && prev.mtimeMs === entry.mtimeMs && prev.size === entry.size && Array.isArray(prev.widths)) {
       // Skip-unchanged: verify every recorded output still exists (clean-clone
       // safety — gitignored outputs may be missing while the manifest survived).
-      const missing = (prev.outputs ?? []).some((name) => !fs.existsSync(path.join(OUTPUT_DIR, ...name.split('/'))));
+      const missing = [entry.rel, ...(prev.outputs ?? [])].some((name) => !fs.existsSync(path.join(OUTPUT_DIR, ...name.split('/'))));
       if (!missing) {
         summary.skipped += 1;
         continue;

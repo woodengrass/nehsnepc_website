@@ -164,7 +164,7 @@ The goal is to minimize unnecessary complexity.
 - `npm run start` — serve production build
 - `npm run images:build` — regenerate AVIF/WebP variants into `public/images/generated/` (requires `sharp`, sources in `assets/sources/` and `assets/satellites/`)
 - `npm run models:build` — transform GLB models from `assets/models/*.glb` to `public/models/opt/*.glb` (deduplication, pruning, resampling, and WebP textures via glTF Transform; inspect `scripts/optimize_models.js` before claiming Draco geometry compression)
-- `pnpm test:content` — validate articles and run the content contract tests.
+- `pnpm test:content` — validate articles and run content contract and image-generation tests.
 - `pnpm test:admin` — run the serverless guards (`test:admin:guards`), loopback editor tests (`test:admin:local`), and draft/published production workflow.
 - `pnpm test:contact` — run unit (`test:contact:unit`), configured browser (`test:contact:browser`), and missing-key browser (`test:contact:no-key`) checks in order.
 - `pnpm test:contact:production` — check contact behavior against an existing production build.
