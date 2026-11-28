@@ -84,9 +84,6 @@ cp .env.example .env.local
 
 ```bash
 pnpm install --frozen-lockfile
-npm run content:validate
-pnpm test:content
-pnpm test:admin
 pnpm exec playwright install chromium
 pnpm check
 ```
