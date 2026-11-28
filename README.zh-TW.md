@@ -53,9 +53,12 @@ cp .env.example .env.local
 | `KEYSTATIC_GITHUB_CLIENT_ID` | 公開識別碼 | OAuth App id，至少 8 字元。 |
 | `KEYSTATIC_GITHUB_CLIENT_SECRET` | 僅伺服器 | OAuth App secret，至少 20 字元。 |
 | `KEYSTATIC_SECRET` | 僅伺服器 | Session secret，至少 32 字元。 |
+| `NEXT_PUBLIC_KEYSTATIC_GITHUB_APP_SLUG` | 公開，GitHub 模式必填 | GitHub App 的 slug，至少 8 字元。 |
 | `KEYSTATIC_GITHUB_REPO` | 鎖定 | 必須是 `woodengrass/nehsnepc_website`。 |
 | `KEYSTATIC_PRODUCTION_ORIGIN` | 僅伺服器 | 正式站 HTTPS origin 精確值，不加尾斜線。 |
 | `NEXT_PUBLIC_KEYSTATIC_LOCAL_MODE` | 僅開發 | 只在 loopback `admin:dev` 設為 `1`；正式／預覽絕不設定。 |
+| `NEXT_PUBLIC_WEB3FORMS_ACCESS_KEY` | 公開、選填 | 建置時指定 Web3Forms 路由識別碼；留空即停用表單送出。 |
+| `DEV_ALLOWED_ORIGINS` | 僅開發、選填 | 跨裝置測試用的主機名稱，以逗號分隔，不加通訊協定或連接埠。 |
 
 缺漏或過短的機密會 fail-closed（去識別化 503，只寫變數名稱）；來源不符
 回傳去識別化 403。完整規則與 runbook 見
