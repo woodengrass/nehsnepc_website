@@ -25,4 +25,4 @@ A change is incomplete if its decisions, external contracts, operational runbook
 
 ## Verification Baseline
 
-Before deployment, run `npm run build` and manually inspect the affected route at desktop and mobile widths. Interactive changes additionally require keyboard testing and `prefers-reduced-motion` testing. Changes involving WebGL or embedded models require a real browser. Contact behavior is additionally covered by `pnpm test:contact` (unit, then browser, then missing-key fallback). See [Technical Stack](./technical-stack.md) for the release sequence.
+Run `pnpm check` before submitting changes. GitHub Actions runs the same offline checks on every pull request and push to `main`. Before deployment, manually inspect the affected route at desktop and mobile widths. Interactive changes additionally require keyboard testing and `prefers-reduced-motion` testing. Changes involving WebGL or embedded models require a real browser. See [Technical Stack](./technical-stack.md) for the release sequence.

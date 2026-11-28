@@ -14,7 +14,7 @@
     <a href="https://creativecommons.org/licenses/by-sa/4.0/"><img src="https://img.shields.io/badge/Articles-CC_BY--SA_4.0-lightgrey.svg" alt="Articles: CC BY-SA 4.0" /></a>
     <img src="https://img.shields.io/badge/Next.js-16-black.svg" alt="Next.js 16" />
     <img src="https://img.shields.io/badge/React-19-61DAFB.svg" alt="React 19" />
-    <img src="https://img.shields.io/badge/node-%3E%3D20.9-brightgreen.svg" alt="Node >= 20.9" />
+    <img src="https://img.shields.io/badge/node-24.x-brightgreen.svg" alt="Node 24.x" />
   </p>
 </div>
 
@@ -31,7 +31,7 @@
 
 Prerequisites:
 
-- Node.js `20.9.0` or newer (required by Next.js and Sharp).
+- Node.js `24.x` (same major as CI and Vercel).
 - pnpm (`packageManager` is pinned to pnpm@10.15.1).
 
 ```bash
@@ -71,13 +71,14 @@ origins get a redacted 403. Full rules and runbooks live in
 | --- | --- |
 | `npm run dev` | Local development (Turbopack) with article image pre-generation plus watch. GitHub-mode admin (no local writes). |
 | `npm run admin:dev` | Loopback editor rehearsal: local Keystatic storage on `127.0.0.1` only. Never production/preview. |
-| `npm run content:validate` | Fail-fast article contract check. Runs automatically in `prebuild`. |
+| `npm run content:validate` | Fail-fast article contract check. Runs automatically during the build. |
 | `pnpm test:content` | Content quality gate (validator plus contract spec). |
 | `pnpm test:admin` | Admin browser gate (Playwright loopback CRUD, draft/publication surfaces, auth negatives, bundle isolation). |
-| `npm run build` | Production build. This is the **release gate** — no lint, formatter, or standalone typecheck is configured. |
+| `pnpm build` | Production build, including article validation, image generation, and TypeScript. |
+| `pnpm check` | Run the same offline checks as CI, including ESLint and the build. |
 | `npm run start` | Serve the production build locally. |
 | `npm run images:build` | After changing source images. Regenerates committed AVIF/WebP families plus article derivatives (requires `sharp`). |
-| `npm run images:articles` | Article derivatives only (also runs in `prebuild` and the dev watcher). |
+| `npm run images:articles` | Article derivatives only (also runs in build preparation and the dev watcher). |
 | `npm run models:build` | After changing GLB sources in `assets/models/`. Writes optimized files to `public/models/opt/`. |
 | `pnpm test:content` | Content contract: validator + contract spec (fast, no server). |
 | `pnpm test:admin` | Admin workflow: static guards, then loopback browser specs, then the draft/publish orchestrator with production smoke (each phase manages and tears down its own server). |
@@ -89,10 +90,11 @@ pnpm install --frozen-lockfile
 npm run content:validate
 pnpm test:content
 pnpm test:admin
-npm run build
+pnpm exec playwright install chromium
+pnpm check
 ```
 
-`prebuild` (validator plus article images) runs automatically before `build`;
+Build preparation validates articles and generates article images before Next.js runs;
 non-article asset pipelines are **not** part of `build` — run them separately
 before building whenever those sources change.
 

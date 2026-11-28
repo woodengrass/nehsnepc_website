@@ -4,7 +4,7 @@ Implementation source of truth is the code at `content/articles/`, `app/tutorial
 
 ## Decisions
 
-Articles are repository-owned files. Frontmatter is YAML only; alternate parser engines are rejected. Every content change requires a rebuild: non-draft routes are enumerated at build time, and public pages never read GitHub at runtime. The runtime reader keeps warn-skip as defense in depth, but `prebuild` runs the validator first so invalid content fails the build instead of vanishing silently.
+Articles are repository-owned files. Frontmatter is YAML only; alternate parser engines are rejected. Every content change requires a rebuild: non-draft routes are enumerated at build time, and public pages never read GitHub at runtime. The runtime reader keeps warn-skip as defense in depth, but the build runs the validator first so invalid content fails instead of vanishing silently.
 
 Drafts are unpublished, never confidential. The repository is public, so every committed draft is world-readable on GitHub while five website surfaces (article route, index, category pages, sitemap, RSS) exclude it. Never write non-public information into any article, draft or not.
 

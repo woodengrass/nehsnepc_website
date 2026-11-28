@@ -160,7 +160,10 @@ The goal is to minimize unnecessary complexity.
 ## Commands
 
 - `npm run dev` — Next.js dev server (Turbopack) via `scripts/dev_with_article_images.mjs`, which generates and watches article image derivatives
-- `npm run build` — production Next.js build and TypeScript validation
+- `pnpm build` — validate articles, generate their images, then run the production Next.js build with TypeScript validation
+- `pnpm lint` — run ESLint with the Next.js Core Web Vitals and TypeScript presets
+- `pnpm check` — run all offline checks; install Chromium first with `pnpm exec playwright install chromium`
+- `gh pr checks <n> --watch` — wait for pull request checks on GitHub
 - `npm run start` — serve production build
 - `npm run images:build` — regenerate AVIF/WebP variants into `public/images/generated/` (requires `sharp`, sources in `assets/sources/` and `assets/satellites/`)
 - `npm run models:build` — transform GLB models from `assets/models/*.glb` to `public/models/opt/*.glb` (deduplication, pruning, resampling, and WebP textures via glTF Transform; inspect `scripts/optimize_models.js` before claiming Draco geometry compression)
@@ -171,7 +174,7 @@ The goal is to minimize unnecessary complexity.
 - `pnpm test:preview` — run preview consistency and offline browser checks, including the exposure calculator.
 - `pnpm test:preview:live` — run the opt-in preview browser check against GitHub.
 
-No lint, standalone typecheck, or formatter is configured; `next build` includes TypeScript validation.
+ESLint runs separately from `next build`. No standalone typecheck or formatter is configured; `next build` includes TypeScript validation.
 
 ## Architecture
 

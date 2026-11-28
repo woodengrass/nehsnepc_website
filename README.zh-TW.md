@@ -14,7 +14,7 @@
     <a href="https://creativecommons.org/licenses/by-sa/4.0/"><img src="https://img.shields.io/badge/Articles-CC_BY--SA_4.0-lightgrey.svg" alt="文章：CC BY-SA 4.0" /></a>
     <img src="https://img.shields.io/badge/Next.js-16-black.svg" alt="Next.js 16" />
     <img src="https://img.shields.io/badge/React-19-61DAFB.svg" alt="React 19" />
-    <img src="https://img.shields.io/badge/node-%3E%3D20.9-brightgreen.svg" alt="Node >= 20.9" />
+    <img src="https://img.shields.io/badge/node-24.x-brightgreen.svg" alt="Node 24.x" />
   </p>
 </div>
 
@@ -31,7 +31,7 @@
 
 需求：
 
-- Node.js `20.9.0` 以上（Next.js 與 Sharp 要求）。
+- Node.js `24.x`（與 CI、Vercel 使用的主版本一致）。
 - pnpm（`packageManager` 鎖定為 pnpm@10.15.1）。
 
 ```bash
@@ -70,13 +70,14 @@ cp .env.example .env.local
 | --- | --- |
 | `npm run dev` | 本地開發（Turbopack），含文章圖片預產生與監看。GitHub 模式（不做本地寫入）。 |
 | `npm run admin:dev` | Loopback 編輯器演練：僅 `127.0.0.1` 的本地 Keystatic 儲存。絕不上正式／預覽。 |
-| `npm run content:validate` | 文章契約 fail-fast 檢查（`prebuild` 會自動跑）。 |
+| `npm run content:validate` | 文章契約 fail-fast 檢查（建置時也會執行）。 |
 | `pnpm test:content` | 內容品質關卡（驗證器＋契約測試）。 |
 | `pnpm test:admin` | 管理後台瀏覽器關卡（Playwright loopback CRUD、草稿／發布版面、auth 負測、bundle 隔離）。 |
-| `npm run build` | 正式建置。這是**發布關卡**——沒有 lint、formatter 或獨立 typecheck。 |
+| `pnpm build` | 正式建置，包含文章驗證、圖片產生與 TypeScript 檢查。 |
+| `pnpm check` | 執行 CI 的離線檢查，包含 ESLint 與正式建置。 |
 | `npm run start` | 本地跑正式建置結果。 |
 | `npm run images:build` | 改過來源圖片後執行。重新產生已提交的 AVIF/WebP 家族＋文章衍生圖（需 `sharp`）。 |
-| `npm run images:articles` | 只產生文章衍生圖（`prebuild` 與 dev 監看也會跑）。 |
+| `npm run images:articles` | 只產生文章衍生圖（建置準備與 dev 監看也會執行）。 |
 | `npm run models:build` | 改過 `assets/models/` 的 GLB 後執行。輸出最佳化檔案到 `public/models/opt/`。 |
 
 發布順序：
@@ -86,10 +87,11 @@ pnpm install --frozen-lockfile
 npm run content:validate
 pnpm test:content
 pnpm test:admin
-npm run build
+pnpm exec playwright install chromium
+pnpm check
 ```
 
-`prebuild`（驗證器＋文章圖片）會在 `build` 前自動執行；非文章素材管線
+Next.js 正式建置前會先驗證文章並產生衍生圖；非文章素材管線
 **不包含**在 `build` 內，來源有改就要先跑對應指令再 build。
 
 ## 運作方式
