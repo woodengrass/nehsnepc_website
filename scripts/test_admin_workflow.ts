@@ -5,8 +5,7 @@
  * loopback server with readiness probe, reuseExistingServer:false semantics,
  * bounded commands, and teardown before the next phase starts):
  *   0. snapshot hashes/paths + preflight (all fixed ports free)
- *   1. save semantics: typing writes nothing; explicit Save writes the file;
- *      gateway copy + keystatic previewUrl file asserts
+ *   1. seed the draft fixture; gateway copy + keystatic previewUrl asserts
  *   2. local admin:dev loopback: serves /admin, never rewrites content; stop
  *   3. FAILURE CASE: invalid MDX fixture -> `npm run build` must exit nonzero
  *   4. DRAFT phase: draft:true fixture -> fresh build -> prod start ->
@@ -16,8 +15,8 @@
  *      assert INCLUSION on all five surfaces (+ /admin + robots) -> stop
  *   6. production playwright smoke (own fixed-port config incl. bundle
  *      isolation, desktop + mobile projects, own server) -> stop
- *   7. cleanup (finally): kill servers, delete fixtures + slug dirs,
- *      restore manifest, remove .next, prove ports released + tree restored,
+ *   7. cleanup (finally): kill servers, delete owned fixtures,
+ *      restore manifest and prior .next, prove ports released + tree restored,
  *      write the evidence ZIP bundle
  *
  * Port audit (fixed loopback, never shared): 3101 compat lane
@@ -44,8 +43,10 @@ import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import {
   existsSync,
   mkdirSync,
+  mkdtempSync,
   readdirSync,
   readFileSync,
+  renameSync,
   rmSync,
   statSync,
   writeFileSync
@@ -304,7 +305,7 @@ async function checkSurfaces(base: string, expectPresent: boolean): Promise<{ st
   const slugPath = `/tutorial/${SLUG}`;
   const shared: Record<string, boolean> = {
     admin200: admin.status === 200,
-    adminHasGateway: admin.text.includes('內容管理') && admin.text.includes('儲存與發佈'),
+    adminHasGateway: admin.text.includes('data-admin-root') && admin.text.includes('儲存與發佈'),
     robots200: robots.status === 200
   };
   const detail: Record<string, boolean> = expectPresent
@@ -450,8 +451,21 @@ async function main(): Promise<void> {
   const failures: string[] = [];
   let localServer: ServerHandle | null = null;
   let prodServer: ServerHandle | null = null;
-  let manifestBefore: string | null = null;
+  let ownsFixture = false;
+  let ownsInvalidFixture = false;
+  let buildBackupDir: string | undefined;
+  let ownsBuildDir = false;
+  let ranImageGenerator = false;
+
+  log('phase 0: snapshot + preflight');
+  for (const port of ALL_PORTS) {
+    if (!(await portClosed(port))) throw new Error(`preflight: port ${port} already bound`);
+  }
+  if ([FIXTURE_FILE, INVALID_FILE, ASSETS_SLUG_DIR, GENERATED_SLUG_DIR].some(existsSync)) {
+    throw new Error('preflight: workflow fixture already exists — refusing to overwrite');
+  }
   const snapshotBefore = snapshotArticles();
+  const manifestBefore = existsSync(MANIFEST_FILE) ? readFileSync(MANIFEST_FILE) : null;
   const stopAll = async (): Promise<void> => {
     if (prodServer) {
       try {
@@ -472,24 +486,15 @@ async function main(): Promise<void> {
   };
 
   try {
-    // Phase 0: snapshot + preflight.
-    log('phase 0: snapshot + preflight');
-    if (existsSync(MANIFEST_FILE)) manifestBefore = readFileSync(MANIFEST_FILE, 'utf8');
-    for (const port of ALL_PORTS) {
-      if (!(await portClosed(port))) throw new Error(`preflight: port ${port} already bound`);
-    }
-    if (existsSync(FIXTURE_FILE) || existsSync(INVALID_FILE)) {
-      throw new Error('preflight: workflow fixture already exists — refusing to overwrite');
-    }
     const phase0 = { articles: snapshotBefore, portsFree: ALL_PORTS, manifestPresent: manifestBefore !== null };
     writePhase('00-preflight', phase0);
     (evidence.phases as Record<string, unknown>)['preflight'] = phase0;
 
-    // Phase 1: save semantics (no per-keystroke writes; explicit Save only).
-    log('phase 1: save semantics');
-    await sleep(2000);
-    if (existsSync(FIXTURE_FILE)) throw new Error('phase 1: fixture appeared before Save (per-keystroke write detected)');
-    writeFileSync(FIXTURE_FILE, fixtureBody(true), 'utf8');
+    // The local browser suite verifies explicit Save; this fixture seeds
+    // the independent draft-to-published build checks.
+    log('phase 1: seed draft and check editor configuration');
+    writeFileSync(FIXTURE_FILE, fixtureBody(true), { encoding: 'utf8', flag: 'wx' });
+    ownsFixture = true;
     const savedStat = statSync(FIXTURE_FILE);
     const savedHash = sha256File(FIXTURE_FILE);
     const adminCopy = readFileSync(path.join(ROOT, 'app', 'admin', 'page.tsx'), 'utf8');
@@ -516,13 +521,19 @@ async function main(): Promise<void> {
     const keystaticConfig = readFileSync(path.join(ROOT, 'keystatic.config.ts'), 'utf8');
     assertIncludes(keystaticConfig, "previewUrl: '/tutorial/{slug}'", 'keystatic previewUrl');
     assertIncludes(keystaticConfig, 'EditorFigurePreview', 'figure component preview retained');
-    const phase1 = { noWriteBeforeSave: true, savedMtimeMs: savedStat.mtimeMs, savedSha256: savedHash, gatewayAsserts: 'pass', previewUrlAssert: 'pass' };
-    writePhase('01-save-semantics', phase1);
-    (evidence.phases as Record<string, unknown>)['saveSemantics'] = phase1;
+    const phase1 = { seededMtimeMs: savedStat.mtimeMs, seededSha256: savedHash, gatewayAsserts: 'pass', previewUrlAssert: 'pass' };
+    writePhase('01-draft-fixture', phase1);
+    (evidence.phases as Record<string, unknown>)['draftFixture'] = phase1;
 
     // Phase 2: local admin:dev loopback (serves, never rewrites content).
     log('phase 2: local admin loopback');
     const nodeBin = process.execPath;
+    if (existsSync(NEXT_DIR)) {
+      buildBackupDir = mkdtempSync(path.join(path.dirname(EVIDENCE_FILE), 'next-backup-'));
+      renameSync(NEXT_DIR, path.join(buildBackupDir, '.next'));
+    }
+    ownsBuildDir = true;
+    ranImageGenerator = true;
     localServer = await startServer(
       nodeBin,
       ['scripts/dev_with_article_images.mjs', '--admin', '--port', String(LOCAL_PORT)],
@@ -531,7 +542,7 @@ async function main(): Promise<void> {
       'local-admin'
     );
     const adminPage = await getText(`http://127.0.0.1:${LOCAL_PORT}/admin`, 60000);
-    if (adminPage.status !== 200 || !adminPage.text.includes('內容管理')) {
+    if (adminPage.status !== 200 || !adminPage.text.includes('data-admin-root')) {
       throw new Error(`phase 2: /admin unexpected (status ${adminPage.status})`);
     }
     if (sha256File(FIXTURE_FILE) !== savedHash) throw new Error('phase 2: local server rewrote the fixture (unexpected write)');
@@ -543,10 +554,12 @@ async function main(): Promise<void> {
 
     // Phase 3: FAILURE CASE — invalid MDX must yield a nonzero build.
     log('phase 3: invalid MDX failure case');
-    writeFileSync(INVALID_FILE, invalidBody(), 'utf8');
+    writeFileSync(INVALID_FILE, invalidBody(), { encoding: 'utf8', flag: 'wx' });
+    ownsInvalidFixture = true;
     const npmCmd = process.platform === 'win32' ? 'npm.cmd' : 'npm';
     const invalidRun = await run(npmCmd, ['run', 'build'], { allowNonZero: true });
     rmSync(INVALID_FILE, { force: true });
+    ownsInvalidFixture = false;
     if (invalidRun.exit === 0) throw new Error('phase 3: invalid MDX build unexpectedly succeeded');
     const phase3 = {
       exit: invalidRun.exit,
@@ -616,16 +629,18 @@ async function main(): Promise<void> {
     // Phase 7: guaranteed cleanup.
     log('phase 7: cleanup');
     await stopAll();
-    rmSync(FIXTURE_FILE, { force: true });
-    rmSync(INVALID_FILE, { force: true });
-    rmSync(ASSETS_SLUG_DIR, { recursive: true, force: true });
-    rmSync(GENERATED_SLUG_DIR, { recursive: true, force: true });
-    if (manifestBefore !== null && existsSync(MANIFEST_FILE)) {
-      writeFileSync(MANIFEST_FILE, manifestBefore, 'utf8');
-    } else if (manifestBefore === null && existsSync(MANIFEST_FILE)) {
-      rmSync(MANIFEST_FILE, { force: true });
+    if (ownsFixture) rmSync(FIXTURE_FILE, { force: true });
+    if (ownsInvalidFixture) rmSync(INVALID_FILE, { force: true });
+    if (ranImageGenerator) {
+      if (manifestBefore === null) rmSync(MANIFEST_FILE, { force: true });
+      else writeFileSync(MANIFEST_FILE, manifestBefore);
     }
-    rmSync(NEXT_DIR, { recursive: true, force: true });
+    if (ownsBuildDir) rmSync(NEXT_DIR, { recursive: true, force: true });
+    if (buildBackupDir) {
+      const previousBuild = path.join(buildBackupDir, '.next');
+      if (existsSync(previousBuild)) renameSync(previousBuild, NEXT_DIR);
+      rmSync(buildBackupDir, { force: true, recursive: true });
+    }
     const cleanupErrors: string[] = [];
     try {
       await assertPortsReleased(ALL_PORTS, 'cleanup');

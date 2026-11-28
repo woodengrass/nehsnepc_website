@@ -40,33 +40,6 @@ function installedVersion(pkg: string): string {
   return (JSON.parse(raw) as { version: string }).version;
 }
 
-type Structure = {
-  headings: string[];
-  components: string[];
-  imageSrcs: string[];
-  links: string[];
-};
-
-function extractStructure(body: string): Structure {
-  const headings = [...body.matchAll(/^#{2,4}\s+(.+?)\s*$/gm)].map((m) => m[1].trim());
-  const components = [...body.matchAll(/<(Figure|Callout|Model3D)\b[^>]*\/?>/g)].map((m) => {
-    const tag = m[0];
-    if (m[1] === 'Figure') return `Figure:${/src\s*=\s*["'{]*([^"'}\s]+)/.exec(tag)?.[1] ?? ''}`;
-    if (m[1] === 'Model3D') return `Model3D:${/src\s*=\s*["'{]*([^"'}\s]+)/.exec(tag)?.[1] ?? ''}`;
-    return `Callout:${/type\s*=\s*["']([^"']+)["']/.exec(tag)?.[1] ?? 'note'}`;
-  });
-  const mdxImages = [...body.matchAll(/!\[[^\]]*\]\(([^)]+)\)/g)].map((m) => m[1]);
-  const figureSrcs = [...body.matchAll(/<Figure\b[^>]*src\s*=\s*["']([^"']+)["']/g)].map((m) => m[1]);
-  const mdLinks = [...body.matchAll(/(?<!!)\[[^\]]*\]\(([^)]+)\)/g)].map((m) => m[1]);
-  const jsxLinks = [...body.matchAll(/href\s*=\s*["']([^"']+)["']/g)].map((m) => m[1]);
-  return {
-    headings,
-    components,
-    imageSrcs: [...mdxImages, ...figureSrcs],
-    links: [...new Set([...mdLinks, ...jsxLinks])].sort()
-  };
-}
-
 test.describe('preview version lock (ADR-0006)', () => {
   test('pipeline constants match package.json pins and installed versions', () => {
     const pipelineSource = readSource('lib/preview/pipeline.ts');
@@ -118,7 +91,7 @@ test.describe('preview parse parity: server vs client', () => {
   });
 
   for (const meta of getAllArticles(true)) {
-    test(`slug ${meta.slug}: frontmatter + body + structure match`, () => {
+    test(`slug ${meta.slug}: frontmatter + body + reading time match`, () => {
       const server = getArticle(meta.slug);
       expect(server).not.toBeNull();
       if (!server) return;
@@ -137,7 +110,6 @@ test.describe('preview parse parity: server vs client', () => {
       expect(client.data.author).toBe(server.author);
       expect(client.body).toBe(server.content);
       expect(previewReadingMinutes(client.body)).toBe(readingMinutes(server.content));
-      expect(extractStructure(client.body)).toEqual(extractStructure(server.content));
     });
   }
 });

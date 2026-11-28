@@ -1,4 +1,5 @@
-import { appendFileSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 
@@ -15,7 +16,7 @@ import { findFigureUsages, findModel3DUsages } from '../../lib/content-contract'
 const ROOT = process.cwd();
 const ARTICLES_DIR = path.join(ROOT, 'content', 'articles');
 const EVIDENCE_DIR = path.join(ROOT, '.omo', 'evidence', 'task-9');
-const SLUG = 'editor-flow-verify';
+const SLUG = `editor-flow-verify-${randomUUID()}`;
 const FILE = path.join(ARTICLES_DIR, `${SLUG}.mdx`);
 const KEYBOARD_TITLE = 'Editor Flow Keyboard Probe Title';
 const FIGURE_ALT = '鍵盤流程探測用圖片描述文字';
@@ -25,20 +26,16 @@ function fixtureBody(title: string): string {
 }
 
 test.describe('editor flow: components + keyboard + mobile', () => {
+  let ownsFixture = false;
+
   test.beforeAll(async () => {
     mkdirSync(EVIDENCE_DIR, { recursive: true });
-    writeFileSync(FILE, fixtureBody('Editor Flow Verify Fixture'), 'utf8');
+    writeFileSync(FILE, fixtureBody('Editor Flow Verify Fixture'), { encoding: 'utf8', flag: 'wx' });
+    ownsFixture = true;
   });
 
   test.afterAll(async () => {
-    rmSync(FILE, { force: true });
-    // Guard against a slug-renamed stray (editing the slug field must never
-    // leave a second file behind unnoticed).
-    for (const name of readdirSync(ARTICLES_DIR)) {
-      if (/keyboard/i.test(name) && name !== `${SLUG}.mdx`) {
-        rmSync(path.join(ARTICLES_DIR, name), { force: true });
-      }
-    }
+    if (ownsFixture) rmSync(FILE, { force: true });
   });
 
   test('custom components round-trip: file scan + editor modals', async ({ page }) => {
@@ -63,14 +60,45 @@ test.describe('editor flow: components + keyboard + mobile', () => {
     await expectModalWith(page, '模型路徑');
   });
 
-  test('keyboard-only traversal to CTA, then keyboard-only edit + save', async ({ page }) => {
+  test('typing a new article creates no file until Save', async ({ page }) => {
+    const slug = `${SLUG}-new`;
+    const file = path.join(ARTICLES_DIR, `${slug}.mdx`);
+    const title = 'New Article Save Probe';
+    const mutations: string[] = [];
+    page.on('request', (request) => {
+      if (request.method() === 'POST' && request.url().endsWith('/api/keystatic/update')) {
+        mutations.push(request.url());
+      }
+    });
+    expect(existsSync(file)).toBe(false);
+    try {
+      await page.goto(`/keystatic/collection/articles/create?duplicate=${SLUG}`);
+      const titleInput = page.getByRole('textbox', { name: '標題' });
+      await titleInput.fill(title);
+      const slugInput = page.getByRole('textbox', { name: /slug/i });
+      await slugInput.fill(slug);
+      await slugInput.press('Tab');
+      await expect(titleInput).toHaveValue(title);
+      await expect(slugInput).toHaveValue(slug);
+      expect(existsSync(file), 'the new article must be absent before Save').toBe(false);
+      expect(mutations).toEqual([]);
+
+      await page.getByRole('button', { name: /^create$/i }).click();
+      await expect.poll(() => existsSync(file) ? readFileSync(file, 'utf8') : '').toContain(title);
+      expect(mutations).toHaveLength(1);
+    } finally {
+      rmSync(file, { force: true });
+    }
+  });
+
+  test('keyboard-only edit leaves the article unchanged until explicit Save', async ({ page }) => {
     const dirBefore = new Set(readdirSync(ARTICLES_DIR));
     const bytesBefore = readFileSync(FILE, 'utf8');
 
     // Traversal: zero mouse use from a fresh load — Tab until the editor
     // CTA (前往編輯器) is focused, then Enter to activate it.
     await page.goto('/admin', { waitUntil: 'domcontentloaded' });
-    await expect(page.getByText('內容管理').first()).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole('heading', { name: '教學文章編輯' })).toBeVisible();
     await tabUntilFocused(page, '前往編輯器', 400, 'A');
     await page.keyboard.press('Enter');
     await expectDashboard(page);
@@ -97,6 +125,7 @@ test.describe('editor flow: components + keyboard + mobile', () => {
     );
     await page.keyboard.press('ControlOrMeta+a');
     await page.keyboard.type(KEYBOARD_TITLE, { delay: 10 });
+    await expect(titleInput).toHaveValue(KEYBOARD_TITLE);
 
     // Keyboard-only save: Tab to Save/Update/Create, activate with Enter.
     await shiftTabUntil(
@@ -109,6 +138,8 @@ test.describe('editor flow: components + keyboard + mobile', () => {
       300,
       'save button'
     );
+    expect(readFileSync(FILE, 'utf8'), 'typing and leaving the field must not write before Save').toBe(bytesBefore);
+    expect(readdirSync(ARTICLES_DIR).filter((name) => !dirBefore.has(name))).toEqual([]);
     // Record exactly what is about to be activated (diagnoses a wrong
     // match without another full loopback run), then activate with Enter
     // and fall back to Space — both are keyboard activation.
@@ -141,7 +172,7 @@ test.describe('editor flow: components + keyboard + mobile', () => {
 
     test('admin + editor + entry render on mobile', async ({ page }) => {
       await page.goto('/admin', { waitUntil: 'domcontentloaded' });
-      await expect(page.getByText('內容管理').first()).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByRole('heading', { name: '教學文章編輯' })).toBeVisible();
       await expect(page.getByRole('link', { name: '前往編輯器' })).toBeVisible();
       await page.screenshot({ path: path.join(EVIDENCE_DIR, 'flow-mobile-admin.png') });
 
@@ -164,7 +195,7 @@ test.describe('editor flow: components + keyboard + mobile', () => {
     });
 
     await page.goto('/admin', { waitUntil: 'domcontentloaded' });
-    await expect(page.getByText('內容管理').first()).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole('heading', { name: '教學文章編輯' })).toBeVisible();
     await page.screenshot({ path: path.join(EVIDENCE_DIR, 'flow-desktop-admin.png') });
 
     await page.getByRole('link', { name: '前往編輯器' }).click({ timeout: 15_000 });

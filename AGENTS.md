@@ -2,7 +2,7 @@
 
 <!-- BEGIN:nextjs-agent-rules -->
 
-# This is NOT the Next.js you know
+## This is NOT the Next.js you know
 
 This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` (resolved from this file's directory; in monorepos the `next` package may not be visible from the repo root) before writing any code. Heed deprecation notices.
 
@@ -164,8 +164,14 @@ The goal is to minimize unnecessary complexity.
 - `npm run start` — serve production build
 - `npm run images:build` — regenerate AVIF/WebP variants into `public/images/generated/` (requires `sharp`, sources in `assets/sources/` and `assets/satellites/`)
 - `npm run models:build` — transform GLB models from `assets/models/*.glb` to `public/models/opt/*.glb` (deduplication, pruning, resampling, and WebP textures via glTF Transform; inspect `scripts/optimize_models.js` before claiming Draco geometry compression)
+- `pnpm test:content` — validate articles and run content contract and image-generation tests.
+- `pnpm test:admin` — run the serverless guards (`test:admin:guards`), loopback editor tests (`test:admin:local`), and draft/published production workflow.
+- `pnpm test:contact` — run unit (`test:contact:unit`), configured browser (`test:contact:browser`), and missing-key browser (`test:contact:no-key`) checks in order.
+- `pnpm test:contact:production` — check contact behavior against an existing production build.
+- `pnpm test:preview` — run preview consistency and offline browser checks, including the exposure calculator.
+- `pnpm test:preview:live` — run the opt-in preview browser check against GitHub.
 
-No lint, typecheck, test, or formatter is configured beyond `next build`'s TS check.
+No lint, standalone typecheck, or formatter is configured; `next build` includes TypeScript validation.
 
 ## Architecture
 

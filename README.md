@@ -54,9 +54,12 @@ contract. Variables:
 | `KEYSTATIC_GITHUB_CLIENT_ID` | Public identifier | OAuth App id, min 8 chars. |
 | `KEYSTATIC_GITHUB_CLIENT_SECRET` | Server-only | OAuth App secret, min 20 chars. |
 | `KEYSTATIC_SECRET` | Server-only | Session secret, min 32 chars. |
+| `NEXT_PUBLIC_KEYSTATIC_GITHUB_APP_SLUG` | Public, required for GitHub mode | GitHub App slug, min 8 chars. |
 | `KEYSTATIC_GITHUB_REPO` | Pinned | Must stay `woodengrass/nehsnepc_website`. |
 | `KEYSTATIC_PRODUCTION_ORIGIN` | Server-only | Exact production HTTPS origin, no trailing slash. |
 | `NEXT_PUBLIC_KEYSTATIC_LOCAL_MODE` | Dev-only | `1` only for loopback `admin:dev`; never production/preview. |
+| `NEXT_PUBLIC_WEB3FORMS_ACCESS_KEY` | Public, optional | Build-time Web3Forms routing key; leave blank to disable form submissions. |
+| `DEV_ALLOWED_ORIGINS` | Dev-only, optional | Comma-separated hostnames for testing from other devices; omit scheme and port. |
 
 Missing or short secrets fail closed (redacted 503 naming names only); wrong
 origins get a redacted 403. Full rules and runbooks live in

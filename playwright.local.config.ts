@@ -33,6 +33,7 @@ export default defineConfig({
     command: `node scripts/dev_with_article_images.mjs --admin --port ${PORT}`,
     url: `${BASE_URL}/keystatic`,
     reuseExistingServer: false,
+    gracefulShutdown: { signal: 'SIGTERM', timeout: 10_000 },
     timeout: 180_000,
     stdout: 'pipe',
     stderr: 'pipe',

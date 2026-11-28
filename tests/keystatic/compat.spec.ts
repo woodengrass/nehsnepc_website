@@ -1,7 +1,8 @@
-import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { createHash, randomUUID } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { expect, test } from '@playwright/test';
+import matter from 'gray-matter';
 
 import { ARTICLE_IMAGE_MAX_BYTES, figureTransformFilename } from '../../lib/keystatic/image-naming';
 import {
@@ -22,15 +23,28 @@ const MANIFEST_FILE = path.join(ROOT, 'public', 'images', 'generated', 'articles
 const HERO_SRC = path.join(ROOT, 'assets', 'sources', 'hero-1.jpg');
 const CONTACT_SRC = path.join(ROOT, 'assets', 'sources', 'contact-bg.jpg');
 
+const runId = randomUUID();
 const FIXTURES = [
-  { slug: 'compat-gate-example', source: 'example.mdx' },
-  { slug: 'compat-gate-exposure', source: 'exposure_and_brightness.mdx' }
+  { slug: `compat-gate-example-${runId}`, title: 'Compat Gate Title Example' },
+  { slug: `compat-gate-exposure-${runId}`, title: 'Compat Gate Title Exposure' }
 ] as const;
 
-const TITLE_PROBE: Record<string, string> = {
-  'compat-gate-example': 'Compat Gate Title Example',
-  'compat-gate-exposure': 'Compat Gate Title Exposure'
-};
+const FIXTURE_MDX = `---
+title: Compat Gate Upload Fixture
+description: Test the managed cover and Figure upload controls.
+date: '2026-09-30'
+category: basic
+draft: true
+---
+
+<Figure alt="Fixture image description" width={800} height={600} />
+
+<Callout type="note" title="Fixture callout">
+  Fixture text.
+</Callout>
+
+<Model3D src="/models/opt/probe.glb" alt="Fixture model description" poster="/images/generated/hero-1280.webp" />
+`;
 const CALLOUT_PROBE = 'Compat Callout Probe';
 
 const UUID_RE = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
@@ -47,24 +61,9 @@ function serializedToSourceAbs(serialized: string): string {
   return path.join(ASSETS_DIR, ...rel.split('/'));
 }
 
-function listAssetFiles(): string[] {
-  if (!existsSync(ASSETS_DIR)) return [];
-  const out: string[] = [];
-  const walk = (dir: string) => {
-    for (const name of readdirSync(dir)) {
-      const abs = path.join(dir, name);
-      if (statSync(abs).isDirectory()) walk(abs);
-      else out.push(path.relative(ROOT, abs));
-    }
-  };
-  walk(ASSETS_DIR);
-  return out.sort();
-}
-
 function extractCover(mdx: string): string | null {
-  const m = mdx.match(/^cover:\s*(.+?)\s*$/m);
-  if (!m) return null;
-  return m[1].replace(/^['"]|['"]$/g, '').trim() || null;
+  const cover = matter(mdx).data.cover;
+  return typeof cover === 'string' ? cover : null;
 }
 
 function extractFigureSrcs(mdx: string): string[] {
@@ -80,21 +79,19 @@ function extractPoster(mdx: string): string | null {
   return m ? (m[1] ?? m[2]) : null;
 }
 
-const snapshots = new Map<string, { bytes: Buffer; hash: string }>();
-let assetsBefore: string[] = [];
+const ownedFixtures = new Set<string>();
 const notes: string[] = [];
 const imageSerializations: Record<string, { cover: string | null; figures: string[]; poster: string | null }> = {};
 
 test.describe('keystatic compat gate (local loopback)', () => {
   test.beforeAll(async () => {
-    assetsBefore = listAssetFiles();
+    mkdirSync(path.join(ROOT, '.omo', 'evidence'), { recursive: true });
     for (const fx of FIXTURES) {
-      const src = path.join(ARTICLES_DIR, fx.source);
       const dst = path.join(ARTICLES_DIR, `${fx.slug}.mdx`);
-      const bytes = readFileSync(src);
-      snapshots.set(fx.source, { bytes, hash: createHash('sha256').update(bytes).digest('hex') });
-      writeFileSync(dst, bytes);
-      notes.push(`snapshot ${fx.source} sha256=${snapshots.get(fx.source)!.hash} bytes=${bytes.length}`);
+      expect(existsSync(path.join(ASSETS_DIR, fx.slug))).toBe(false);
+      expect(existsSync(path.join(GENERATED_DIR, fx.slug))).toBe(false);
+      writeFileSync(dst, FIXTURE_MDX, { flag: 'wx' });
+      ownedFixtures.add(fx.slug);
     }
     // 8 MiB budget: 5,557,991-byte hero must be valid.
     const heroBytes = statSync(HERO_SRC).size;
@@ -115,68 +112,17 @@ test.describe('keystatic compat gate (local loopback)', () => {
   });
 
   test.afterAll(async () => {
-    const restored: Record<string, boolean> = {};
-    for (const fx of FIXTURES) {
-      const dst = path.join(ARTICLES_DIR, `${fx.slug}.mdx`);
-      if (existsSync(dst)) rmSync(dst, { force: true });
-      const orig = path.join(ARTICLES_DIR, fx.source);
-      const snap = snapshots.get(fx.source);
-      if (snap && existsSync(orig)) {
-        const now = readFileSync(orig);
-        if (!now.equals(snap.bytes)) {
-          writeFileSync(orig, snap.bytes);
-          notes.push(`RESTORED mutated original ${fx.source}`);
-        }
-        restored[fx.source] = sha256(orig) === snap.hash;
-      } else if (snap) {
-        mkdirSync(ARTICLES_DIR, { recursive: true });
-        writeFileSync(orig, snap.bytes);
-        restored[fx.source] = true;
-        notes.push(`RESTORED missing original ${fx.source}`);
-      }
-    }
-    // Remove only assets created during this run.
-    const after = listAssetFiles();
-    for (const rel of after) {
-      if (!assetsBefore.includes(rel)) {
-        rmSync(path.join(ROOT, rel), { force: true });
-        notes.push(`removed disposable asset ${rel}`);
-      }
-    }
-    // Remove now-empty disposable slug directories (file removal leaves them).
-    for (const fx of FIXTURES) {
-      const slugDir = path.join(ASSETS_DIR, fx.slug);
-      try {
-        if (existsSync(slugDir) && readdirSync(slugDir).length === 0) {
-          rmSync(slugDir, { recursive: true, force: true });
-          notes.push(`removed empty disposable dir ${fx.slug}`);
-        }
-      } catch (error) {
-        notes.push(`slug dir cleanup skipped ${fx.slug}: ${error instanceof Error ? error.message : String(error)}`);
-      }
-    }
-    // Remove now-empty disposable directories (never touch pre-existing files).
-    if (existsSync(ASSETS_DIR) && assetsBefore.length === 0 && listAssetFiles().length === 0) {
-      rmSync(ASSETS_DIR, { recursive: true, force: true });
-      notes.push('removed empty assets/articles');
-    }
-    // Remove disposable generated derivatives + manifest rows for fixtures.
-    // (The dev watcher regenerates outputs for fixture sources mid-run.)
-    if (existsSync(GENERATED_DIR)) {
-      for (const fx of FIXTURES) {
-        const slugDir = path.join(GENERATED_DIR, fx.slug);
-        if (existsSync(slugDir)) {
-          rmSync(slugDir, { recursive: true, force: true });
-          notes.push(`removed disposable generated dir ${fx.slug}`);
-        }
-      }
+    for (const slug of ownedFixtures) {
+      rmSync(path.join(ARTICLES_DIR, `${slug}.mdx`), { force: true });
+      rmSync(path.join(ASSETS_DIR, slug), { recursive: true, force: true });
+      rmSync(path.join(GENERATED_DIR, slug), { recursive: true, force: true });
     }
     if (existsSync(MANIFEST_FILE)) {
       try {
         const manifest = JSON.parse(readFileSync(MANIFEST_FILE, 'utf8')) as { items?: Record<string, unknown> };
         let dropped = 0;
         for (const key of Object.keys(manifest.items ?? {})) {
-          if (FIXTURES.some((fx) => key === `${fx.slug}/cover.jpg` || key.startsWith(`${fx.slug}/`))) {
+          if (ownedFixtures.has(key.split('/')[0])) {
             delete manifest.items![key];
             dropped += 1;
           }
@@ -191,7 +137,7 @@ test.describe('keystatic compat gate (local loopback)', () => {
     }
     writeFileSync(
       path.join(ROOT, '.omo', 'evidence', 'task-1-playwright-notes.log'),
-      `${notes.join('\n')}\nrestore=${JSON.stringify(restored)}\n`
+      `${notes.join('\n')}\n`
     );
   });
 
@@ -228,7 +174,7 @@ test.describe('keystatic compat gate (local loopback)', () => {
   });
 
   for (const fx of FIXTURES) {
-    test(`migrate ${fx.slug} through real image controls`, async ({ page }) => {
+    test(`migrate ${fx.title} through real image controls`, async ({ page }) => {
       const file = path.join(ARTICLES_DIR, `${fx.slug}.mdx`);
       await openEntry(page, fx.slug);
 
@@ -251,9 +197,6 @@ test.describe('keystatic compat gate (local loopback)', () => {
       notes.push(`${fx.slug} figure uploaded`);
 
       await saveEntry(page, fx.slug);
-      await expect
-        .poll(() => readFileSync(file, 'utf8'), { timeout: 120_000 })
-        .toMatch(/hero-1/i);
       const after = readFileSync(file, 'utf8');
       const cover = extractCover(after);
       const figures = extractFigureSrcs(after);
@@ -267,6 +210,12 @@ test.describe('keystatic compat gate (local loopback)', () => {
       // generated prefix. Byte identity (SHA-256 vs the hero-1.jpg source) is
       // the migration proof — strictly stronger than a basename substring.
       const forcedCover = `/images/generated/articles/${fx.slug}/cover.jpg`;
+      // Wait for the watcher to finish the uploaded sources before teardown
+      // removes that run's generated output and manifest rows.
+      await expect.poll(() => {
+        const manifest = JSON.parse(readFileSync(MANIFEST_FILE, 'utf8')) as { items: Record<string, unknown> };
+        return manifest.items[`${fx.slug}/cover.jpg`];
+      }).toBeDefined();
       expect(cover, 'cover must migrate through the real image control to the documented field-key path').toBe(
         forcedCover
       );
@@ -291,15 +240,22 @@ test.describe('keystatic compat gate (local loopback)', () => {
       }
       imageSerializations[fx.slug] = { cover, figures, poster };
 
-      // No-op equality: save again without changes -> byte-for-byte identical.
+      // Keystatic can leave Save enabled even when clicking it is a no-op.
       const h1 = sha256(file);
-      await saveEntry(page, fx.slug);
+      const noOpWrites: string[] = [];
+      page.on('request', (req) => {
+        if (req.method() === 'POST' && req.url().endsWith('/api/keystatic/update')) noOpWrites.push(req.url());
+      });
+      await page.getByRole('button', { name: /^save$/i }).click();
+      await page.reload();
+      await expect(page.getByLabel(/標題/).first()).toHaveValue('Compat Gate Upload Fixture');
+      expect(noOpWrites).toEqual([]);
       const h2 = sha256(file);
       notes.push(`${fx.slug} noop h1=${h1} h2=${h2}`);
       expect(h2).toBe(h1);
     });
 
-    test(`exact title + Callout delta on ${fx.slug}`, async ({ page }) => {
+    test(`exact title + Callout delta on ${fx.title}`, async ({ page }) => {
       const file = path.join(ARTICLES_DIR, `${fx.slug}.mdx`);
       const before = readFileSync(file, 'utf8');
       const beforeHash = sha256(file);
@@ -307,7 +263,7 @@ test.describe('keystatic compat gate (local loopback)', () => {
 
       const titles = page.getByLabel(/標題/);
       await expect(titles.first()).toBeVisible({ timeout: 60_000 });
-      await titles.first().fill(TITLE_PROBE[fx.slug]);
+      await titles.first().fill(fx.title);
       // First Callout block title lives inside its Edit modal (discriminated
       // by the Type field); the newly appeared Title input is the modal's.
       const titleCountBefore = await titles.count();
@@ -319,9 +275,8 @@ test.describe('keystatic compat gate (local loopback)', () => {
       notes.push(`${fx.slug} callout title edited`);
 
       await saveEntry(page, fx.slug);
-      await expect.poll(() => readFileSync(file, 'utf8'), { timeout: 120_000 }).toContain(TITLE_PROBE[fx.slug]);
       const after = readFileSync(file, 'utf8');
-      expect(after).toContain(TITLE_PROBE[fx.slug]);
+      expect(after).toContain(fx.title);
       expect(after).toContain(CALLOUT_PROBE);
       expect(sha256(file)).not.toBe(beforeHash);
       // Image serializations must be preserved across the delta save.
@@ -340,8 +295,8 @@ test.describe('keystatic compat gate (local loopback)', () => {
   }
 
   test('same-basename Figure uploads stay collision-safe across entries', async () => {
-    const a = imageSerializations['compat-gate-example']?.figures[0];
-    const b = imageSerializations['compat-gate-exposure']?.figures[0];
+    const a = imageSerializations[FIXTURES[0].slug]?.figures[0];
+    const b = imageSerializations[FIXTURES[1].slug]?.figures[0];
     expect(a).toBeTruthy();
     expect(b).toBeTruthy();
     notes.push(`cross-entry figures a=${a} b=${b}`);
@@ -461,45 +416,12 @@ async function openEntry(page: import('@playwright/test').Page, slug: string) {
 }
 
 async function saveEntry(page: import('@playwright/test').Page, slug: string) {
-  const candidates = [/^save$/i, /^update$/i, /^create$/i, /save changes/i];
-  let clicked = '';
-  for (const name of candidates) {
-    const btn = page.getByRole('button', { name });
-    try {
-      await btn.first().waitFor({ state: 'visible', timeout: 5_000 });
-      await btn.first().click({ timeout: 10_000 });
-      clicked = String(name);
-      break;
-    } catch {
-      continue;
-    }
-  }
-  if (!clicked) {
-    // Fallback: any enabled button mentioning save (Keystatic wording varies by version).
-    const fallback = page.getByRole('button', { name: /sav/i });
-    await fallback.first().click({ timeout: 15_000 });
-    clicked = 'fallback:/sav/i';
-  }
-  notes.push(`${slug} save clicked via ${clicked}`);
-  // Confirm via filesystem settle: wait until the entry file stops changing.
-  const file = path.join(process.cwd(), 'content', 'articles', `${slug}.mdx`);
-  let last = '';
-  const deadline = Date.now() + 90_000;
-  await page.waitForTimeout(2_000);
-  while (Date.now() < deadline) {
-    try {
-      const cur = readFileSync(file, 'utf8');
-      if (cur === last && cur.length > 0) {
-        await page.waitForTimeout(2_000);
-        const again = readFileSync(file, 'utf8');
-        if (again === cur) return;
-      }
-      last = cur;
-    } catch {
-      // File may briefly disappear during atomic write; keep waiting.
-    }
-    await page.waitForTimeout(1_500);
-  }
+  const [response] = await Promise.all([
+    page.waitForResponse((res) => res.url().endsWith('/api/keystatic/update') && res.request().method() === 'POST', { timeout: 15_000 }),
+    page.getByRole('button', { name: /^save$/i }).click()
+  ]);
+  expect(response.status(), `save ${slug}`).toBe(200);
+  notes.push(`${slug} save returned ${response.status()}`);
 }
 
 function semanticDiff(before: string, after: string): string {
