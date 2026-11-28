@@ -12,21 +12,21 @@
  *   chokidar), debounce, serialize regenerations with no overlap, write
  *   atomically (the generator does tmp+rename), forward signals, kill the
  *   watcher/child tree (incl. win32 taskkill).
- * - Admin mode (`--admin` argv or `ADMIN_MODE=1` env): sets
- *   `NEXT_PUBLIC_KEYSTATIC_LOCAL_MODE=1` and binds Next to 127.0.0.1 only.
- *   Normal dev mode performs the same generation + watch WITHOUT the local
- *   flag. Only admin mode sets local storage.
+ * - Admin mode (`--admin` argv or `ADMIN_MODE=1` env) enables Keystatic local
+ *   mode. Whenever local mode is enabled, Next binds to 127.0.0.1 only.
  */
 
 import { existsSync } from 'node:fs';
 import { watch } from 'node:fs';
 import { spawn, execFile } from 'node:child_process';
+import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '..');
 const TAG = '[dev]';
+const nextBin = path.join(root, 'node_modules', 'next', 'dist', 'bin', 'next');
 
 const argv = process.argv.slice(2);
 const ADMIN = argv.includes('--admin') || process.env.ADMIN_MODE === '1';
@@ -44,10 +44,16 @@ function parsePort(args) {
 
 const port = parsePort(argv);
 
-if (ADMIN) {
-  process.env.NEXT_PUBLIC_KEYSTATIC_LOCAL_MODE = '1';
-}
 if (!process.env.NODE_ENV) process.env.NODE_ENV = 'development';
+
+// Resolve env files exactly as Next does, but let the child load its own
+// env files so Next can still reload unrelated settings as they change.
+const childEnv = { ...process.env };
+const { loadEnvConfig } = createRequire(nextBin)('@next/env');
+loadEnvConfig(root, true);
+const localMode = ADMIN || process.env.NEXT_PUBLIC_KEYSTATIC_LOCAL_MODE === '1';
+// Freeze the mode to match the listener even if .env.local changes later.
+childEnv.NEXT_PUBLIC_KEYSTATIC_LOCAL_MODE = localMode ? '1' : '0';
 
 const GENERATOR = path.join(root, 'scripts', 'optimize_article_images.js');
 const WATCH_ROOT = path.join(root, 'assets', 'articles');
@@ -148,15 +154,14 @@ function scheduleRegen() {
 startWatcher();
 
 // --- Next child ----------------------------------------------------------------
-const nextBin = path.join(root, 'node_modules', 'next', 'dist', 'bin', 'next');
 const args = [nextBin, 'dev', '--port', String(port)];
-if (ADMIN) args.push('--hostname', '127.0.0.1');
-console.log(`${TAG} starting Next dev on http://127.0.0.1:${port}${ADMIN ? ' (local Keystatic mode)' : ''}`);
+if (localMode) args.push('--hostname', '127.0.0.1');
+console.log(`${TAG} starting Next dev on http://127.0.0.1:${port}${localMode ? ' (local Keystatic mode)' : ''}`);
 
 const child = spawn(process.execPath, args, {
   cwd: root,
   stdio: 'inherit',
-  env: process.env,
+  env: childEnv,
   ...(process.platform === 'win32' ? {} : { detached: true })
 });
 

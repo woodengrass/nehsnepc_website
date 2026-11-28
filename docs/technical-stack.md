@@ -32,7 +32,7 @@ Branch protection is a MANUAL GitHub-side switch (code side ready, switch not fl
 
 GitHub App creation is MANUAL and done once: create a GitHub App (or run the guided flow from `/keystatic`), register BOTH apex and www OAuth callback URLs under the fixed handler path, copy client ID, secret, and public App slug into local and Vercel env, and verify live login lists the articles collection. Record the result in evidence, never mark green without performing it.
 
-Normal dev uses GitHub mode with no local writes. Loopback admin is `127.0.0.1` only, never beyond loopback, never in production or preview.
+Normal dev defaults to GitHub mode with no local writes. Keystatic local mode binds to `127.0.0.1` regardless of whether it is enabled by `admin:dev`, the process environment, or a Next.js env file. Restart dev to change the mode; local writes are never enabled in production or preview deployments.
 
 Secret rotation: set new values in Vercel production env first, then local copies, redeploy, and re-verify login. Rotation invalidates existing sessions; editors sign in again. Old secrets are deleted, never logged.
 
