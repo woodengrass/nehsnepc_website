@@ -88,6 +88,20 @@ test.describe('preview renders committed article like production', () => {
     await expect(article).toContainText('main');
   });
 
+  test('invalid publication date leaves the warning and article visible', { tag: '@branch-preview' }, async ({ page }) => {
+    await page.route(/\/contents\/content\/articles\//, (route) =>
+      route.fulfill({
+        contentType: 'text/plain; charset=utf-8',
+        headers: { 'Access-Control-Allow-Origin': '*' },
+        body: MOBILE_FIXTURE_MDX.replace('2026-09-02', '2026-13-01')
+      })
+    );
+    await page.goto('/preview?slug=invalid-date&branch=main');
+    await expect(page.getByRole('note', { name: 'frontmatter 檢查' })).toContainText('2026-13-01');
+    await expect(page.getByRole('heading', { name: MOBILE_FIXTURE_H2[0] })).toBeVisible();
+    await expect(page.locator('[data-preview-article] header')).not.toContainText('1970');
+  });
+
   // STUBBED: deterministic readable-render check with zero live
   // dependency. The LIVE desktop test above covers production parity; this
   // one proves the route renders readably on a narrow viewport.

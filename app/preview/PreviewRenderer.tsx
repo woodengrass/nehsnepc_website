@@ -352,7 +352,7 @@ export default function PreviewRenderer({ slug, branch, parsed }: PreviewRendere
             max-[767px]:grid-cols-2
           `}
           >
-            <span>{formatDate(data.date)}</span>
+            {data.date ? <span>{formatDate(data.date)}</span> : null}
             <span>{readingMinutes} MIN READ</span>
             <span>{data.author}</span>
           </div>
