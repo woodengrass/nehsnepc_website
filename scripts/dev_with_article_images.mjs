@@ -16,7 +16,7 @@
  *   mode. Whenever local mode is enabled, Next binds to 127.0.0.1 only.
  */
 
-import { existsSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
 import { watch } from 'node:fs';
 import { spawn, execFile } from 'node:child_process';
 import { createRequire } from 'node:module';
@@ -49,7 +49,7 @@ if (!process.env.NODE_ENV) process.env.NODE_ENV = 'development';
 // Resolve env files exactly as Next does, but let the child load its own
 // env files so Next can still reload unrelated settings as they change.
 const childEnv = { ...process.env };
-const { loadEnvConfig } = createRequire(nextBin)('@next/env');
+const { loadEnvConfig } = createRequire(realpathSync(nextBin))('@next/env');
 loadEnvConfig(root, true);
 const localMode = ADMIN || process.env.NEXT_PUBLIC_KEYSTATIC_LOCAL_MODE === '1';
 // Freeze the mode to match the listener even if .env.local changes later.
