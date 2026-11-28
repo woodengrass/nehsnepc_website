@@ -99,6 +99,7 @@ export default function AboutPage() {
             </div>
             <div className="obscura-afterword-frame" aria-hidden="true">
               <div className="obscura-afterword-photo-wrap">
+                {/* eslint-disable-next-line @next/next/no-img-element -- Preserve the archive frame crop and direct delivery of the existing WebP. */}
                 <img className="obscura-afterword-photo" src={ABOUT_PHOTOS.final} alt="" loading="lazy" decoding="async" />
               </div>
               <p><span>ARCHIVE IMAGE / 03</span><span>JOIN THE CLUB</span></p>

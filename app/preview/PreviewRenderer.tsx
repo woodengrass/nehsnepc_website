@@ -81,6 +81,7 @@ function PreviewOriginalImage({
   useEffect(() => {
     let cancelled = false;
     let url: string | null = null;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- Clear the old image as its URL is revoked and its replacement starts loading.
     setObjectUrl(null);
     setFailed(false);
     fetchCommittedImageOriginal(rel, branch).then(
@@ -115,6 +116,7 @@ function PreviewOriginalImage({
   }
   return (
     <span className="block">
+      {/* eslint-disable-next-line @next/next/no-img-element -- The browser-owned blob URL is unavailable to the server image optimizer. */}
       <img src={objectUrl} alt={alt} width={width} height={height} loading="lazy" decoding="async" />
       <span
         data-preview-original-badge={src}
@@ -170,6 +172,7 @@ function PreviewFigure({
       ) : resolved ? (
         <PreviewPicture set={resolved.set} alt={alt} width={width} height={height} />
       ) : (
+        // eslint-disable-next-line @next/next/no-img-element -- Preview accepts existing unmanaged image paths and optional dimensions.
         <img src={src} alt={alt} width={width} height={height} loading="lazy" decoding="async" />
       )}
       {caption ? <figcaption>{caption}</figcaption> : null}
@@ -184,6 +187,7 @@ function PreviewCover({ src, alt, branch }: { src: string; alt: string; branch: 
   if (sourceRel) {
     return <PreviewOriginalImage rel={sourceRel} branch={branch} src={src} alt={alt} isCover />;
   }
+  // eslint-disable-next-line @next/next/no-img-element -- Preserve unmanaged cover paths and their intrinsic dimensions.
   return <img src={src} alt={alt} loading="eager" decoding="async" />;
 }
 
@@ -196,6 +200,7 @@ export default function PreviewRenderer({ slug, branch, parsed }: PreviewRendere
 
   useEffect(() => {
     let cancelled = false;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- Clear the previous article as compilation of the replacement starts.
     setContent(null);
     setCompileError(null);
     compilePreviewBody(parsed.body).then(

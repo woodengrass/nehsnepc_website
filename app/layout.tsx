@@ -34,6 +34,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
         {/* Noto Serif TC 與思源宋體共用字形來源，unicode-range 會按頁面文字分片下載。 */}
+        {/* eslint-disable-next-line @next/next/no-page-custom-font -- The App Router root layout already loads this stylesheet site-wide. */}
         <link
           href="https://fonts.googleapis.com/css2?family=Noto+Serif+TC:wght@400;500;600;700&display=swap"
           rel="stylesheet"

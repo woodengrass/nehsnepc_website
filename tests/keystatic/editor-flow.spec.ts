@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 
-import { findFigureUsages, findModel3DUsages } from '../../lib/content-contract';
+import { findFigureUsages } from '../../lib/content-contract';
 
 // Task 9: keyboard flow + mobile viewport + custom-component round-trip +
 // screenshots / a11y snapshot / network log evidence.
