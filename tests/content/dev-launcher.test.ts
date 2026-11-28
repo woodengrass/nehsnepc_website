@@ -13,13 +13,19 @@ test('dev launcher binds Keystatic local mode to loopback for both environment s
   mkdirSync(dirname(launcher), { recursive: true });
   copyFileSync(new URL('../../scripts/dev_with_article_images.mjs', import.meta.url), launcher);
 
-  const nextBin = join(root, 'node_modules', 'next', 'dist', 'bin', 'next');
+  // pnpm layout: the real package lives in the store and node_modules/next
+  // is a symlink to it; @next/env sits beside the real package only, never
+  // hoisted at node_modules/@next.
+  const store = join(root, 'node_modules', '.pnpm', 'next-test', 'node_modules');
+  const realNext = join(store, 'next');
+  const nextBin = join(realNext, 'dist', 'bin', 'next');
   mkdirSync(dirname(nextBin), { recursive: true });
   const nextRequire = createRequire(import.meta.resolve('next/package.json'));
   const envPackage = dirname(nextRequire.resolve('@next/env/package.json'));
-  const envScope = join(root, 'node_modules', '@next');
-  mkdirSync(envScope);
-  symlinkSync(envPackage, join(envScope, 'env'), 'junction');
+  mkdirSync(join(store, '@next'), { recursive: true });
+  symlinkSync(envPackage, join(store, '@next', 'env'), 'junction');
+  mkdirSync(join(root, 'node_modules'), { recursive: true });
+  symlinkSync(realNext, join(root, 'node_modules', 'next'), 'junction');
   writeFileSync(nextBin, `
     require('@next/env').loadEnvConfig(process.cwd(), true);
     const args = process.argv.slice(2);
@@ -34,6 +40,9 @@ test('dev launcher binds Keystatic local mode to loopback for both environment s
     const env: NodeJS.ProcessEnv = { ...process.env, NODE_ENV: 'development' };
     delete env.ADMIN_MODE;
     delete env.NEXT_PUBLIC_KEYSTATIC_LOCAL_MODE;
+    // Drop the runner's NODE_PATH: it exposes .pnpm/node_modules/@next and
+    // would mask the symlinked-next lookup that `pnpm dev` performs without it.
+    delete env.NODE_PATH;
     if (localMode !== undefined) env.NEXT_PUBLIC_KEYSTATIC_LOCAL_MODE = localMode;
     const output = execFileSync(process.execPath, [launcher], { cwd: root, env, encoding: 'utf8' });
     const result = output.split('\n').find((line) => line.startsWith('{'));
