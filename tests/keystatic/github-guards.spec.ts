@@ -331,13 +331,12 @@ test.describe('task 6: github-mode guards (static, no live github)', () => {
       );
       const run = (env: NodeJS.ProcessEnv): unknown =>
         JSON.parse(
-          execFileSync(`npx tsx ${JSON.stringify(probe)}`, {
+          execFileSync(process.execPath, [path.join(ROOT, 'node_modules', 'tsx', 'dist', 'cli.mjs'), probe], {
             cwd: ROOT,
             env,
-            shell: true,
             timeout: 120_000,
             encoding: 'utf8'
-          }) as unknown as string
+          })
         );
       // Production-like browser bundle: server-only repo vars ABSENT.
       const prodEnv = { ...process.env, NODE_ENV: 'production' } as Record<string, string | undefined>;
