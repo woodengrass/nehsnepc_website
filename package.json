@@ -14,7 +14,7 @@
     "images:articles": "node scripts/optimize_article_images.js",
     "models:build": "node scripts/optimize_models.js",
     "test:content": "npm run content:validate && playwright test tests/content/contract.spec.ts",
-    "test:admin:guards": "playwright test tests/keystatic/github-guards.spec.ts",
+    "test:admin:guards": "playwright test tests/keystatic/github-guards.spec.ts tests/keystatic/workflow-cleanup.spec.ts",
     "test:admin:local": "playwright test -c playwright.local.config.ts",
     "test:admin": "npm run test:admin:guards && npm run test:admin:local && tsx scripts/test_admin_workflow.ts",
     "test:contact:unit": "tsx --test tests/contact/request.test.ts tests/contact/config.test.ts",

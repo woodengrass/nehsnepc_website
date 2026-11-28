@@ -44,8 +44,10 @@ import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import {
   existsSync,
   mkdirSync,
+  mkdtempSync,
   readdirSync,
   readFileSync,
+  renameSync,
   rmSync,
   statSync,
   writeFileSync
@@ -450,8 +452,21 @@ async function main(): Promise<void> {
   const failures: string[] = [];
   let localServer: ServerHandle | null = null;
   let prodServer: ServerHandle | null = null;
-  let manifestBefore: string | null = null;
+  let ownsFixture = false;
+  let ownsInvalidFixture = false;
+  let buildBackupDir: string | undefined;
+  let ownsBuildDir = false;
+  let ranImageGenerator = false;
+
+  log('phase 0: snapshot + preflight');
+  for (const port of ALL_PORTS) {
+    if (!(await portClosed(port))) throw new Error(`preflight: port ${port} already bound`);
+  }
+  if ([FIXTURE_FILE, INVALID_FILE, ASSETS_SLUG_DIR, GENERATED_SLUG_DIR].some(existsSync)) {
+    throw new Error('preflight: workflow fixture already exists — refusing to overwrite');
+  }
   const snapshotBefore = snapshotArticles();
+  const manifestBefore = existsSync(MANIFEST_FILE) ? readFileSync(MANIFEST_FILE) : null;
   const stopAll = async (): Promise<void> => {
     if (prodServer) {
       try {
@@ -472,15 +487,6 @@ async function main(): Promise<void> {
   };
 
   try {
-    // Phase 0: snapshot + preflight.
-    log('phase 0: snapshot + preflight');
-    if (existsSync(MANIFEST_FILE)) manifestBefore = readFileSync(MANIFEST_FILE, 'utf8');
-    for (const port of ALL_PORTS) {
-      if (!(await portClosed(port))) throw new Error(`preflight: port ${port} already bound`);
-    }
-    if (existsSync(FIXTURE_FILE) || existsSync(INVALID_FILE)) {
-      throw new Error('preflight: workflow fixture already exists — refusing to overwrite');
-    }
     const phase0 = { articles: snapshotBefore, portsFree: ALL_PORTS, manifestPresent: manifestBefore !== null };
     writePhase('00-preflight', phase0);
     (evidence.phases as Record<string, unknown>)['preflight'] = phase0;
@@ -489,7 +495,8 @@ async function main(): Promise<void> {
     log('phase 1: save semantics');
     await sleep(2000);
     if (existsSync(FIXTURE_FILE)) throw new Error('phase 1: fixture appeared before Save (per-keystroke write detected)');
-    writeFileSync(FIXTURE_FILE, fixtureBody(true), 'utf8');
+    writeFileSync(FIXTURE_FILE, fixtureBody(true), { encoding: 'utf8', flag: 'wx' });
+    ownsFixture = true;
     const savedStat = statSync(FIXTURE_FILE);
     const savedHash = sha256File(FIXTURE_FILE);
     const adminCopy = readFileSync(path.join(ROOT, 'app', 'admin', 'page.tsx'), 'utf8');
@@ -523,6 +530,12 @@ async function main(): Promise<void> {
     // Phase 2: local admin:dev loopback (serves, never rewrites content).
     log('phase 2: local admin loopback');
     const nodeBin = process.execPath;
+    if (existsSync(NEXT_DIR)) {
+      buildBackupDir = mkdtempSync(path.join(path.dirname(EVIDENCE_FILE), 'next-backup-'));
+      renameSync(NEXT_DIR, path.join(buildBackupDir, '.next'));
+    }
+    ownsBuildDir = true;
+    ranImageGenerator = true;
     localServer = await startServer(
       nodeBin,
       ['scripts/dev_with_article_images.mjs', '--admin', '--port', String(LOCAL_PORT)],
@@ -543,10 +556,12 @@ async function main(): Promise<void> {
 
     // Phase 3: FAILURE CASE — invalid MDX must yield a nonzero build.
     log('phase 3: invalid MDX failure case');
-    writeFileSync(INVALID_FILE, invalidBody(), 'utf8');
+    writeFileSync(INVALID_FILE, invalidBody(), { encoding: 'utf8', flag: 'wx' });
+    ownsInvalidFixture = true;
     const npmCmd = process.platform === 'win32' ? 'npm.cmd' : 'npm';
     const invalidRun = await run(npmCmd, ['run', 'build'], { allowNonZero: true });
     rmSync(INVALID_FILE, { force: true });
+    ownsInvalidFixture = false;
     if (invalidRun.exit === 0) throw new Error('phase 3: invalid MDX build unexpectedly succeeded');
     const phase3 = {
       exit: invalidRun.exit,
@@ -616,16 +631,18 @@ async function main(): Promise<void> {
     // Phase 7: guaranteed cleanup.
     log('phase 7: cleanup');
     await stopAll();
-    rmSync(FIXTURE_FILE, { force: true });
-    rmSync(INVALID_FILE, { force: true });
-    rmSync(ASSETS_SLUG_DIR, { recursive: true, force: true });
-    rmSync(GENERATED_SLUG_DIR, { recursive: true, force: true });
-    if (manifestBefore !== null && existsSync(MANIFEST_FILE)) {
-      writeFileSync(MANIFEST_FILE, manifestBefore, 'utf8');
-    } else if (manifestBefore === null && existsSync(MANIFEST_FILE)) {
-      rmSync(MANIFEST_FILE, { force: true });
+    if (ownsFixture) rmSync(FIXTURE_FILE, { force: true });
+    if (ownsInvalidFixture) rmSync(INVALID_FILE, { force: true });
+    if (ranImageGenerator) {
+      if (manifestBefore === null) rmSync(MANIFEST_FILE, { force: true });
+      else writeFileSync(MANIFEST_FILE, manifestBefore);
     }
-    rmSync(NEXT_DIR, { recursive: true, force: true });
+    if (ownsBuildDir) rmSync(NEXT_DIR, { recursive: true, force: true });
+    if (buildBackupDir) {
+      const previousBuild = path.join(buildBackupDir, '.next');
+      if (existsSync(previousBuild)) renameSync(previousBuild, NEXT_DIR);
+      rmSync(buildBackupDir, { force: true, recursive: true });
+    }
     const cleanupErrors: string[] = [];
     try {
       await assertPortsReleased(ALL_PORTS, 'cleanup');
