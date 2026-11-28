@@ -9,8 +9,8 @@ const PORT = Number(process.env.PREVIEW_PORT ?? 3145);
 const BASE_URL = `http://localhost:${PORT}`;
 
 export default defineConfig({
-  testDir: './tests/preview',
-  testMatch: ['page.spec.ts'],
+  testDir: './tests',
+  testMatch: ['**/preview/page.spec.ts', '**/tools/exposure-calculator.spec.ts'],
   timeout: 180_000,
   expect: { timeout: 30_000 },
   fullyParallel: false,

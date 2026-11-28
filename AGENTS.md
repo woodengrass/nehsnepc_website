@@ -168,7 +168,7 @@ The goal is to minimize unnecessary complexity.
 - `pnpm test:admin` — run the serverless guards (`test:admin:guards`), loopback editor tests (`test:admin:local`), and draft/published production workflow.
 - `pnpm test:contact` — run unit (`test:contact:unit`), configured browser (`test:contact:browser`), and missing-key browser (`test:contact:no-key`) checks in order.
 - `pnpm test:contact:production` — check contact behavior against an existing production build.
-- `pnpm test:preview` — run preview consistency and offline browser checks.
+- `pnpm test:preview` — run preview consistency and offline browser checks, including the exposure calculator.
 - `pnpm test:preview:live` — run the opt-in preview browser check against GitHub.
 
 No lint, standalone typecheck, or formatter is configured; `next build` includes TypeScript validation.
