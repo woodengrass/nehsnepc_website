@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted
+Accepted; lint and release-gate limits superseded by [ADR-0007](0007-ci-and-lint-on-every-pull-request.md)
 
 **Supersedes:** [ADR-0002](0002-production-build-only-quality-gate.md) — narrow, adds content-contract + admin browser checks only. npm run build remains the release gate.
 

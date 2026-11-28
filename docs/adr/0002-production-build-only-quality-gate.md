@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted
+Superseded by [ADR-0007](0007-ci-and-lint-on-every-pull-request.md)
 
 **Superseded (narrow) by:** [ADR-0005](0005-add-content-admin-quality-gates.md) — adds pnpm test:content and pnpm test:admin for content/admin behavior next build cannot prove. No repo-wide lint/format rollout.
 
