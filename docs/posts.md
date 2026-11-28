@@ -12,7 +12,7 @@ Both public articles and branch previews remove JS expressions, imports, and exp
 
 Two draft defaults coexist by design: hand-written files default to published, while Keystatic new entries default to draft. Publishing means a pull request from a `preview/<github-username>` branch with squash self-merge after a green Vercel build. Renaming a slug is delete-plus-create with no redirect; the old URL 404s. Rollback is Git revert or redeploy of a prior Vercel deployment.
 
-Article images are editor-managed: versioned sources under `assets/articles/` are tracked in Git, while generated derivatives plus the manifest are gitignored build artifacts regenerated at prebuild and dev time. The client-side branch preview at `/preview` is version-locked to the production MDX pipeline (see ADR-0006).
+Article images are editor-managed: versioned sources under `assets/articles/` are tracked in Git, while generated derivatives plus the manifest are gitignored build artifacts regenerated at prebuild and dev time. The client-side branch preview at `/preview` is version-locked to the production MDX pipeline (see ADR-0006). Preview covers use the committed original from the selected branch because a cover can change without changing its path, and the deployed manifest cannot verify a content match.
 
 Articles release under CC BY-SA 4.0. The detail route carries the license notice and structured-data license together.
 
