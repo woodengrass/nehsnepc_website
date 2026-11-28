@@ -80,15 +80,17 @@ function contentsUrl(slug: string, ext: string, branch: string): string {
  */
 export const PREVIEW_GITHUB_TIMEOUT_MS = 30_000;
 
-async function fetchWithTimeout(
+async function fetchWithTimeout<T>(
   url: string,
   headers: Record<string, string>,
+  readBody: (response: Response) => Promise<T>,
   timeoutMs: number = PREVIEW_GITHUB_TIMEOUT_MS
-): Promise<Response> {
+): Promise<{ response: Response; body: T }> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    return await fetch(url, { headers, signal: controller.signal });
+    const response = await fetch(url, { headers, signal: controller.signal });
+    return { response, body: await readBody(response) };
   } catch {
     if (controller.signal.aborted) {
       throw new PreviewFetchError(
@@ -102,17 +104,8 @@ async function fetchWithTimeout(
   }
 }
 
-async function tryFetch(url: string, timeoutMs: number = PREVIEW_GITHUB_TIMEOUT_MS): Promise<Response> {
-  return fetchWithTimeout(url, { Accept: 'application/vnd.github.raw' }, timeoutMs);
-}
-
 function rateLimited(response: Response): boolean {
-  if (response.status !== 403) return false;
-  const remaining = response.headers.get('x-ratelimit-remaining');
-  if (remaining === '0') return true;
-  // Unauthenticated abuse secondary limits sometimes surface as 403/429
-  // without the header; treat a JSON rate-limit message as authoritative.
-  return false;
+  return response.status === 403 && response.headers.get('x-ratelimit-remaining') === '0';
 }
 
 /**
@@ -136,16 +129,17 @@ export async function fetchCommittedMdx(
   }
   let sawRateLimit = false;
   for (const ext of ['mdx', 'md'] as const) {
-    const response = await tryFetch(contentsUrl(slug, ext, branch), timeoutMs);
-    if (response.ok) {
-      return { raw: await response.text(), ext };
+    const { response, body } = await fetchWithTimeout<string | boolean>(
+      contentsUrl(slug, ext, branch),
+      { Accept: 'application/vnd.github.raw' },
+      (response) => response.ok ? response.text() : isRateLimitResponse(response),
+      timeoutMs
+    );
+    if (typeof body === 'string') {
+      return { raw: body, ext };
     }
     if (response.status === 404) continue;
-    if (await isRateLimitBody(response)) {
-      sawRateLimit = true;
-      break;
-    }
-    if (rateLimited(response)) {
+    if (body === true) {
       sawRateLimit = true;
       break;
     }
@@ -169,14 +163,9 @@ export async function fetchCommittedMdx(
   );
 }
 
-async function isRateLimitBody(response: Response): Promise<boolean> {
-  try {
-    const clone = response.clone();
-    const text = await clone.text();
-    return /rate limit|abuse/i.test(text);
-  } catch {
-    return false;
-  }
+async function isRateLimitResponse(response: Response): Promise<boolean> {
+  return rateLimited(response) ||
+    (response.status !== 404 && /rate limit|abuse/i.test(await response.text()));
 }
 
 function originalContentsUrl(rel: string, branch: string): string {
@@ -237,45 +226,34 @@ export async function fetchCommittedImageOriginal(
   let sawForbidden = false;
   let sawOversize = false;
   for (const url of urls) {
-    let response: Response;
+    let result: { response: Response; body: Blob | boolean | null };
     try {
-      response = await fetchWithTimeout(
+      result = await fetchWithTimeout(
         url,
         url.includes('api.github.com') ? { Accept: 'application/vnd.github.raw' } : {},
+        async (response) => {
+          if (!response.ok) return isRateLimitResponse(response);
+          return overBudget(response) ? null : response.blob();
+        },
         timeoutMs
       );
     } catch {
-      // Stalled/offline leg (timeout is connection-level, but the sibling
-      // URL is a different host and may still answer): try the next URL
-      // before giving up.
+      // The other host may still answer after a connection or body failure.
       continue;
     }
-    if (response.ok) {
-      if (overBudget(response)) {
+    const { response, body } = result;
+    if (body === null || body instanceof Blob) {
+      if (body === null || body.size > PREVIEW_ORIGINAL_BUDGET_BYTES) {
         sawOversize = true;
         continue;
       }
-      const blob = await response.blob();
-      if (blob.size > PREVIEW_ORIGINAL_BUDGET_BYTES) {
-        sawOversize = true;
-        continue;
-      }
-      return { objectUrl: URL.createObjectURL(blob), byteSize: blob.size };
+      return { objectUrl: URL.createObjectURL(body), byteSize: body.size };
     }
-    if (response.status === 404) continue;
-    if (await isRateLimitBody(response)) {
+    if (body) {
       sawRateLimit = true;
       break;
     }
-    if (rateLimited(response)) {
-      sawRateLimit = true;
-      break;
-    }
-    if (response.status === 403) {
-      sawForbidden = true;
-      continue;
-    }
-    if (response.status >= 500) continue;
+    if (response.status === 403) sawForbidden = true;
   }
   if (sawRateLimit) {
     throw new PreviewFetchError(

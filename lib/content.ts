@@ -1,9 +1,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import matter from 'gray-matter';
 import { z } from 'zod';
 
+import { parseArticleFrontmatter } from './article-frontmatter';
 import { CATEGORIES, getCategory, isCategoryId } from './content-contract';
 import type { CategoryId } from './content-contract';
 
@@ -45,7 +45,14 @@ function parseArticleFile(fileName: string): Article | null {
   const slug = fileName.replace(/\.mdx?$/, '');
   const filePath = path.join(ARTICLES_DIR, fileName);
   const raw = fs.readFileSync(filePath, 'utf8');
-  const { data, content } = matter(raw);
+  let frontmatter: ReturnType<typeof parseArticleFrontmatter>;
+  try {
+    frontmatter = parseArticleFrontmatter(raw);
+  } catch (error) {
+    console.warn(`[content] Skipping ${fileName}: invalid frontmatter`, error);
+    return null;
+  }
+  const { data, content } = frontmatter;
   const parsed = frontmatterSchema.safeParse(data);
   if (!parsed.success) {
     console.warn(`[content] Skipping ${fileName}: invalid frontmatter`, parsed.error.flatten().fieldErrors);

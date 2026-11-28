@@ -67,7 +67,7 @@ test.describe('preview renders committed article like production', () => {
     await expect(article.locator('[data-preview-body] figure').first()).toBeVisible();
     await expect(article.locator('figure.article-model')).toHaveCount(0);
 
-    // Cover: either the generated responsive image or the honest placeholder.
+    // Cover: either the committed original or the honest placeholder.
     const coverImg = article.locator('img[alt="攝影社成員在戶外觀察拍攝場景"]');
     const coverPlaceholder = article.locator('[data-preview-missing-image]');
     await expect(coverImg.or(coverPlaceholder).first()).toBeVisible();
@@ -86,6 +86,20 @@ test.describe('preview renders committed article like production', () => {
     await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content', /noindex/);
     await expect(page.locator('[data-preview-root]')).toContainText('僅顯示已儲存的提交');
     await expect(article).toContainText('main');
+  });
+
+  test('invalid publication date leaves the warning and article visible', { tag: '@branch-preview' }, async ({ page }) => {
+    await page.route(/\/contents\/content\/articles\//, (route) =>
+      route.fulfill({
+        contentType: 'text/plain; charset=utf-8',
+        headers: { 'Access-Control-Allow-Origin': '*' },
+        body: MOBILE_FIXTURE_MDX.replace('2026-09-02', '2026-13-01')
+      })
+    );
+    await page.goto('/preview?slug=invalid-date&branch=main');
+    await expect(page.getByRole('note', { name: 'frontmatter 檢查' })).toContainText('2026-13-01');
+    await expect(page.getByRole('heading', { name: MOBILE_FIXTURE_H2[0] })).toBeVisible();
+    await expect(page.locator('[data-preview-article] header')).not.toContainText('1970');
   });
 
   // STUBBED: deterministic readable-render check with zero live
@@ -192,6 +206,32 @@ test.describe('preview original fallback (states 2 and 3)', () => {
       })
     );
   }
+
+  test('same-path replacement displays the cover from the requested branch', { tag: '@branch-preview' }, async ({ page }) => {
+    await stubFixtureMdx(page);
+    await page.route(/articles\.manifest\.json$/, (route) =>
+      route.fulfill({
+        json: {
+          items: {
+            'example/cover.jpg': { widths: [640] },
+            [FIXTURE_FIGURE.replace('/images/generated/articles/', '')]: { widths: [640] }
+          }
+        }
+      })
+    );
+    await page.route(/\/contents\/assets\/articles\/example\/cover\.jpg\?ref=preview%2Fchanged-cover$/, (route) =>
+      route.fulfill({
+        contentType: 'image/png',
+        headers: { 'Access-Control-Allow-Origin': '*' },
+        body: Buffer.from(STUB_PNG_B64, 'base64')
+      })
+    );
+    await page.goto(`/preview?slug=${FIXTURE_SLUG}&branch=preview%2Fchanged-cover`);
+    const cover = page.getByRole('img', { name: '夾具封面替代文字說明' });
+    await expect(cover).toHaveAttribute('src', /^blob:/);
+    await expect.poll(() => cover.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(1);
+  });
+
   test('manifest row missing → versioned original img + badge, no placeholder', async ({ page }) => {
     await stubFixtureMdx(page);
     await stubManifestRowRemoved(page);
@@ -220,7 +260,8 @@ test.describe('preview original fallback (states 2 and 3)', () => {
     // …each with the honest unprocessed-original badge…
     const badges = article.locator('[data-preview-original-badge]');
     await expect(badges).toHaveCount(2);
-    await expect(badges.first()).toContainText('尚未產生響應式衍生檔');
+    await expect(article.locator('figure [data-preview-original-badge]')).toContainText('尚未產生響應式衍生檔');
+    await expect(article.locator(`[data-preview-original-badge="${FIXTURE_COVER}"]`)).toContainText('封面原始檔案');
     // …and no dashed placeholder anywhere on the page.
     await expect(article.locator('[data-preview-missing-image]')).toHaveCount(0);
     // Single source by definition: original imgs carry no srcset.
@@ -248,7 +289,8 @@ test.describe('preview original fallback (states 2 and 3)', () => {
     // Cover + figure both keep the honest placeholder…
     const placeholders = article.locator('[data-preview-missing-image]');
     await expect(placeholders).toHaveCount(2, { timeout: 60_000 });
-    await expect(placeholders.first()).toContainText('圖片衍生檔尚未產生');
+    await expect(article.locator('figure [data-preview-missing-image]')).toContainText('圖片衍生檔尚未產生');
+    await expect(article.locator(`[data-preview-missing-image="${FIXTURE_COVER}"]`)).toContainText('無法讀取分支封面原圖');
     await expect(article.locator('[data-preview-original-badge]')).toHaveCount(0);
   });
 });

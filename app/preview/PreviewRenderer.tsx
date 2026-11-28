@@ -29,7 +29,7 @@ type PreviewRendererProps = {
   parsed: PreviewParsed;
 };
 
-function MissingImage({ src, label }: { src: string; label: string }) {
+function MissingImage({ src, label, isCover }: { src: string; label: string; isCover?: boolean }) {
   return (
     <span
       role="img"
@@ -37,9 +37,9 @@ function MissingImage({ src, label }: { src: string; label: string }) {
       data-preview-missing-image={src}
       className="block border border-dashed border-[var(--color-red)] bg-[rgba(104,19,28,0.08)] px-5 py-10 text-center text-[0.85rem] leading-[1.9] text-[var(--color-text)]"
     >
-      圖片衍生檔尚未產生：{src}
+      {isCover ? '無法讀取分支封面原圖' : '圖片衍生檔尚未產生'}：{src}
       <span className="mt-2 block text-[0.78rem] text-[var(--color-muted)]">
-        分支上的新圖片需等待建置產生衍生檔；合併並建置成功後會正常顯示。
+        {isCover ? '請確認封面已提交到此分支，或稍後再試。' : '分支上的新圖片需等待建置產生衍生檔；合併並建置成功後會正常顯示。'}
       </span>
     </span>
   );
@@ -56,12 +56,8 @@ function PreviewPicture({ set, alt, width, height }: { set: PreviewImageSet; alt
 }
 
 /**
- * Middle state of the preview fallback chain (ADR-0006): the managed path
- * has no manifest row (derivatives never generated), so fetch the versioned
- * ORIGINAL (`assets/articles/<rel>`) on the same branch and render pixels
- * only — a plain lazy `<img>` with no srcset (single source by definition)
- * plus an honest badge. Object URL is revoked on unmount/rel change.
- * When the original is also unavailable, keep the honest placeholder.
+ * Render a committed original from the preview branch when the deployed
+ * derivatives are missing or their match to the branch can't be proven.
  */
 function PreviewOriginalImage({
   rel,
@@ -69,7 +65,8 @@ function PreviewOriginalImage({
   src,
   alt,
   width,
-  height
+  height,
+  isCover
 }: {
   rel: string;
   branch: string;
@@ -77,6 +74,7 @@ function PreviewOriginalImage({
   alt: string;
   width?: number;
   height?: number;
+  isCover?: boolean;
 }) {
   const [objectUrl, setObjectUrl] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
@@ -103,7 +101,7 @@ function PreviewOriginalImage({
       if (url) URL.revokeObjectURL(url);
     };
   }, [rel, branch]);
-  if (failed) return <MissingImage src={src} label={alt} />;
+  if (failed) return <MissingImage src={src} label={alt} isCover={isCover} />;
   if (!objectUrl) {
     return (
       <span
@@ -122,7 +120,9 @@ function PreviewOriginalImage({
         data-preview-original-badge={src}
         className="mt-2 block border-l-4 border-[var(--color-red)] pl-3 text-[0.78rem] leading-[1.9] text-[var(--color-muted)]"
       >
-        未處理原圖預覽：此為分支上的原始檔案，尚未產生響應式衍生檔；合併並建置成功後會改用最佳化圖片。
+        {isCover
+          ? '未處理原圖預覽：此為分支上的封面原始檔案。'
+          : '未處理原圖預覽：此為分支上的原始檔案，尚未產生響應式衍生檔；合併並建置成功後會改用最佳化圖片。'}
       </span>
     </span>
   );
@@ -177,16 +177,13 @@ function PreviewFigure({
   );
 }
 
-function PreviewCover({ src, alt, branch, manifest }: { src: string; alt: string; branch: string; manifest: PreviewManifest | null }) {
-  // Same fallback contract as the figure branch: generated srcset first,
-  // then the versioned original on the same branch, never silent.
-  const resolved = previewImageSet(src, manifest);
-  if (resolved && 'missing' in resolved) {
-    const sourceRel = previewSourceRel(src);
-    if (!sourceRel) return <MissingImage src={src} label={alt} />;
-    return <PreviewOriginalImage rel={sourceRel} branch={branch} src={src} alt={alt} />;
+function PreviewCover({ src, alt, branch }: { src: string; alt: string; branch: string }) {
+  // Editors replace covers at stable paths. The deployed manifest records
+  // paths, not content identity, so even a path hit may be a different cover.
+  const sourceRel = previewSourceRel(src);
+  if (sourceRel) {
+    return <PreviewOriginalImage rel={sourceRel} branch={branch} src={src} alt={alt} isCover />;
   }
-  if (resolved) return <PreviewPicture set={resolved.set} alt={alt} />;
   return <img src={src} alt={alt} loading="eager" decoding="async" />;
 }
 
@@ -352,7 +349,7 @@ export default function PreviewRenderer({ slug, branch, parsed }: PreviewRendere
             max-[767px]:grid-cols-2
           `}
           >
-            <span>{formatDate(data.date)}</span>
+            {data.date ? <span>{formatDate(data.date)}</span> : null}
             <span>{readingMinutes} MIN READ</span>
             <span>{data.author}</span>
           </div>
@@ -367,7 +364,7 @@ export default function PreviewRenderer({ slug, branch, parsed }: PreviewRendere
           overflow-hidden
         `}
         >
-          <PreviewCover src={data.cover} alt={data.coverAlt ?? data.title} branch={branch} manifest={manifest} />
+          <PreviewCover src={data.cover} alt={data.coverAlt ?? data.title} branch={branch} />
         </div>
       ) : null}
 
