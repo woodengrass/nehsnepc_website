@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { expect, test } from '@playwright/test';
 
@@ -321,14 +322,13 @@ test.describe('task 6: github-mode guards (static, no live github)', () => {
 
     // Runtime: evaluate the ACTUAL exported config in fresh processes (the
     // module reads env once at import, so each shape needs its own process).
-    const probeDir = 'C:/Users/maste/AppData/Local/Temp/opencode/keystatic-pin-probe';
-    mkdirSync(probeDir, { recursive: true });
+    const probeDir = mkdtempSync(path.join(tmpdir(), 'keystatic-pin-probe-'));
     const probe = path.join(probeDir, 'probe.mts');
-    writeFileSync(
-      probe,
-      `import { pathToFileURL } from 'node:url';\nconst mod = await import(pathToFileURL(${JSON.stringify(path.join(ROOT, 'keystatic.config.ts'))}).href);\nprocess.stdout.write(JSON.stringify((mod.default as unknown as { storage: unknown }).storage));\n`
-    );
     try {
+      writeFileSync(
+        probe,
+        `import { pathToFileURL } from 'node:url';\nconst mod = await import(pathToFileURL(${JSON.stringify(path.join(ROOT, 'keystatic.config.ts'))}).href);\nprocess.stdout.write(JSON.stringify((mod.default as unknown as { storage: unknown }).storage));\n`
+      );
       const run = (env: NodeJS.ProcessEnv): unknown =>
         JSON.parse(
           execFileSync(`npx tsx ${JSON.stringify(probe)}`, {
@@ -355,7 +355,7 @@ test.describe('task 6: github-mode guards (static, no live github)', () => {
         kind: 'local'
       });
     } finally {
-      rmSync(probe, { force: true });
+      rmSync(probeDir, { recursive: true, force: true });
     }
   });
 
