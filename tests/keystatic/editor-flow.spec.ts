@@ -1,4 +1,4 @@
-import { appendFileSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
@@ -58,6 +58,37 @@ test.describe('editor flow: components + keyboard + mobile', () => {
     await expectModalWith(page, '寬度');
     await expectModalWith(page, '類型');
     await expectModalWith(page, '模型路徑');
+  });
+
+  test('typing a new article creates no file until Save', async ({ page }) => {
+    const slug = `${SLUG}-new`;
+    const file = path.join(ARTICLES_DIR, `${slug}.mdx`);
+    const title = 'New Article Save Probe';
+    const mutations: string[] = [];
+    page.on('request', (request) => {
+      if (request.method() === 'POST' && request.url().endsWith('/api/keystatic/update')) {
+        mutations.push(request.url());
+      }
+    });
+    expect(existsSync(file)).toBe(false);
+    try {
+      await page.goto(`/keystatic/collection/articles/create?duplicate=${SLUG}`);
+      const titleInput = page.getByRole('textbox', { name: '標題' });
+      await titleInput.fill(title);
+      const slugInput = page.getByRole('textbox', { name: /slug/i });
+      await slugInput.fill(slug);
+      await slugInput.press('Tab');
+      await expect(titleInput).toHaveValue(title);
+      await expect(slugInput).toHaveValue(slug);
+      expect(existsSync(file), 'the new article must be absent before Save').toBe(false);
+      expect(mutations).toEqual([]);
+
+      await page.getByRole('button', { name: /^create$/i }).click();
+      await expect.poll(() => existsSync(file) ? readFileSync(file, 'utf8') : '').toContain(title);
+      expect(mutations).toHaveLength(1);
+    } finally {
+      rmSync(file, { force: true });
+    }
   });
 
   test('keyboard-only edit leaves the article unchanged until explicit Save', async ({ page }) => {
