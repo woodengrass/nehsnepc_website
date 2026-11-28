@@ -1,5 +1,5 @@
-import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { expect, test } from '@playwright/test';
 
@@ -12,10 +12,6 @@ import { expect, test } from '@playwright/test';
 
 const ROOT = process.cwd();
 const WATCHED_FILE = path.join(ROOT, 'content', 'articles', 'example.mdx');
-
-function sha256(file: string): string {
-  return createHash('sha256').update(readFileSync(file)).digest('hex');
-}
 
 test.describe('mocked github failures (loopback, no live github)', () => {
   test('session negative: cookieless context loads the editor with no OAuth round-trip', async ({ browser }) => {
@@ -42,61 +38,45 @@ test.describe('mocked github failures (loopback, no live github)', () => {
     expect([400, 404, 405]).toContain(res.status());
   });
 
-  test('mocked 401 mutation failure: UI stays recoverable, nothing is written', async ({ page }) => {
-    const before = sha256(WATCHED_FILE);
-    await page.goto('/keystatic', { waitUntil: 'domcontentloaded' });
-    await expect(page.getByText('Articles', { exact: false }).first()).toBeVisible({ timeout: 90_000 });
+  for (const status of [401, 403]) {
+    test(`mocked ${status} mutation failure: editor keeps changes and allows retry`, async ({ page }) => {
+      const slug = `editor-save-failure-${randomUUID()}`;
+      const relativeFile = `content/articles/${slug}.mdx`;
+      const file = path.join(ROOT, relativeFile);
+      const original = readFileSync(WATCHED_FILE, 'utf8');
+      const summary = `Unsaved changes after HTTP ${status}`;
+      const message = `keystatic-mocked-github-${status}`;
+      const update = '**/api/keystatic/update';
 
-    // From here on, every browser-to-API call fails like a revoked GitHub
-    // OAuth token (401). The mock body carries no secret values by
-    // construction (static literal, redaction asserted below).
-    await page.route('**/api/keystatic**', (route) =>
-      route.fulfill({
-        status: 401,
-        contentType: 'application/json',
-        body: JSON.stringify({ error: 'keystatic-mocked-github-401' })
-      })
-    );
-    await page.reload({ waitUntil: 'domcontentloaded' });
-    await page.waitForTimeout(5_000);
+      writeFileSync(file, original, { flag: 'wx' });
+      try {
+        await page.goto(`/keystatic/collection/articles/item/${slug}`);
+        const description = page.getByRole('textbox', { name: '摘要' });
+        await description.fill(summary);
+        const save = page.getByRole('button', { name: /^save$/i });
+        await page.route(update, (route) => route.fulfill({ status, body: message }));
 
-    // Recoverable UI: the page still renders a non-empty document (shell,
-    // collection, or an inline error state) — never a blank crash.
-    const text = (await page.content()).replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
-    expect(text.length).toBeGreaterThan(0);
-    // No commit: the watched content file is byte-identical.
-    expect(sha256(WATCHED_FILE)).toBe(before);
+        const failed = page.waitForResponse((response) =>
+          response.url().endsWith('/api/keystatic/update') && response.request().method() === 'POST'
+        );
+        await save.click();
+        const response = await failed;
+        expect(response.status()).toBe(status);
+        const addition = response.request().postDataJSON().additions.find(
+          (entry: { path: string }) => entry.path === relativeFile
+        );
+        expect(addition, 'Save must submit the article being edited').toBeDefined();
+        expect(Buffer.from(addition.contents, 'base64').toString('utf8')).toContain(summary);
+        await expect(page.getByText(message, { exact: true })).toBeVisible();
+        await expect(description).toHaveValue(summary);
+        expect(readFileSync(file, 'utf8')).toBe(original);
 
-    // Recovery: unmock, reload, the editor is fully usable again.
-    await page.unroute('**/api/keystatic**');
-    await page.goto('/keystatic', { waitUntil: 'domcontentloaded' });
-    await expect(page.getByText('Articles', { exact: false }).first()).toBeVisible({ timeout: 90_000 });
-    expect(sha256(WATCHED_FILE)).toBe(before);
-  });
-
-  test('mocked 403 mutation failure: UI stays recoverable, nothing is written', async ({ page }) => {
-    const before = sha256(WATCHED_FILE);
-    await page.goto('/keystatic', { waitUntil: 'domcontentloaded' });
-    await expect(page.getByText('Articles', { exact: false }).first()).toBeVisible({ timeout: 90_000 });
-
-    // Forbidden GitHub App (e.g. missing repository access): 403 on mutations.
-    await page.route('**/api/keystatic**', (route) =>
-      route.fulfill({
-        status: 403,
-        contentType: 'application/json',
-        body: JSON.stringify({ error: 'keystatic-mocked-github-403' })
-      })
-    );
-    await page.reload({ waitUntil: 'domcontentloaded' });
-    await page.waitForTimeout(5_000);
-
-    const text = (await page.content()).replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
-    expect(text.length).toBeGreaterThan(0);
-    expect(sha256(WATCHED_FILE)).toBe(before);
-
-    await page.unroute('**/api/keystatic**');
-    await page.goto('/keystatic', { waitUntil: 'domcontentloaded' });
-    await expect(page.getByText('Articles', { exact: false }).first()).toBeVisible({ timeout: 90_000 });
-    expect(sha256(WATCHED_FILE)).toBe(before);
-  });
+        await page.unroute(update);
+        await save.click();
+        await expect.poll(() => readFileSync(file, 'utf8')).toContain(summary);
+      } finally {
+        rmSync(file, { force: true });
+      }
+    });
+  }
 });
