@@ -8,7 +8,7 @@ Articles are repository-owned files. Every content change requires a rebuild: no
 
 Drafts are unpublished, never confidential. The repository is public, so every committed draft is world-readable on GitHub while five website surfaces (article route, index, category pages, sitemap, RSS) exclude it. Never write non-public information into any article, draft or not.
 
-MDX is trusted executable source rendered without sanitization. Only repository writers may author content. Never grant write access to untrusted authors and never render untrusted Markdown through this pipeline without a new security design (see ADR-0003 revisit triggers).
+Both public articles and branch previews remove JS expressions, imports, and exports through the shared MDX serializer before rendering. Article authorship is restricted to trusted repository writers; filtering expressions does not make arbitrary MDX markup safe for untrusted authors (see ADR-0003 revisit triggers).
 
 Two draft defaults coexist by design: hand-written files default to published, while Keystatic new entries default to draft. Publishing means a pull request from a `preview/<github-username>` branch with squash self-merge after a green Vercel build. Renaming a slug is delete-plus-create with no redirect; the old URL 404s. Rollback is Git revert or redeploy of a prior Vercel deployment.
 
