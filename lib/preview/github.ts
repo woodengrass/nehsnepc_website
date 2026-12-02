@@ -7,6 +7,11 @@
  * page is public-readable by design). Only saved commits are visible here.
  */
 
+import { fetchWithTimeout, PreviewFetchError, PREVIEW_REQUEST_TIMEOUT_MS } from './request';
+
+export { PreviewFetchError, type PreviewFetchErrorKind } from './request';
+export const PREVIEW_GITHUB_TIMEOUT_MS = PREVIEW_REQUEST_TIMEOUT_MS;
+
 export const PREVIEW_REPO = 'woodengrass/nehsnepc_website';
 
 export const PREVIEW_DEFAULT_BRANCH = 'main';
@@ -43,63 +48,11 @@ export function isSafeOriginalRel(rel: string): boolean {
   return true;
 }
 
-export type PreviewFetchErrorKind =
-  | 'invalid-slug'
-  | 'invalid-branch'
-  | 'not-found'
-  | 'rate-limited'
-  | 'forbidden'
-  | 'timeout'
-  | 'network';
-
-export class PreviewFetchError extends Error {
-  readonly kind: PreviewFetchErrorKind;
-
-  constructor(kind: PreviewFetchErrorKind, message: string) {
-    super(message);
-    this.name = 'PreviewFetchError';
-    this.kind = kind;
-  }
-}
-
 function contentsUrl(slug: string, ext: string, branch: string): string {
   return (
     `https://api.github.com/repos/${PREVIEW_REPO}/contents/` +
     `content/articles/${encodeURIComponent(slug)}.${ext}?ref=${encodeURIComponent(branch)}`
   );
-}
-
-/**
- * Every preview GitHub request needs a deadline; see
- * lib/preview/github-requests-need-deadlines.adr.md.
- * The MDX lookup aborts on the first stall because retrying the sibling
- * extension would only add a second wait. Image requests fall through to
- * the next URL or the placeholder.
- */
-export const PREVIEW_GITHUB_TIMEOUT_MS = 30_000;
-
-async function fetchWithTimeout<T>(
-  url: string,
-  headers: Record<string, string>,
-  readBody: (response: Response) => Promise<T>,
-  timeoutMs: number = PREVIEW_GITHUB_TIMEOUT_MS
-): Promise<{ response: Response; body: T }> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    const response = await fetch(url, { headers, signal: controller.signal });
-    return { response, body: await readBody(response) };
-  } catch {
-    if (controller.signal.aborted) {
-      throw new PreviewFetchError(
-        'timeout',
-        '讀取逾時（30 秒內無回應），可能是連線停滯，請檢查連線後再試一次。'
-      );
-    }
-    throw new PreviewFetchError('network', '網路連線失敗，請檢查連線後再試一次。');
-  } finally {
-    clearTimeout(timer);
-  }
 }
 
 function rateLimited(response: Response): boolean {
@@ -109,6 +62,7 @@ function rateLimited(response: Response): boolean {
 /**
  * Fetch committed MDX source for `slug` on `branch`.
  * Tries `.mdx` then `.md` (production `getArticle` accepts both).
+ * A stall aborts the lookup; retrying the sibling extension would add a second wait.
  * Throws `PreviewFetchError` with a Traditional-Chinese message.
  */
 export async function fetchCommittedMdx(
@@ -127,27 +81,27 @@ export async function fetchCommittedMdx(
   }
   let sawRateLimit = false;
   for (const ext of ['mdx', 'md'] as const) {
-    const { response, body } = await fetchWithTimeout<string | boolean>(
+    const { status, body } = await fetchWithTimeout<string | boolean>(
       contentsUrl(slug, ext, branch),
-      { Accept: 'application/vnd.github.raw' },
+      { headers: { Accept: 'application/vnd.github.raw' } },
       (response) => response.ok ? response.text() : isRateLimitResponse(response),
       timeoutMs
     );
     if (typeof body === 'string') {
       return { raw: body, ext };
     }
-    if (response.status === 404) continue;
+    if (status === 404) continue;
     if (body === true) {
       sawRateLimit = true;
       break;
     }
-    if (response.status === 403) {
+    if (status === 403) {
       throw new PreviewFetchError('forbidden', 'GitHub 拒絕了這次讀取（403），請稍後再試。');
     }
-    if (response.status >= 500) {
-      throw new PreviewFetchError('network', `GitHub 伺服器錯誤（${response.status}），請稍後再試。`);
+    if (status >= 500) {
+      throw new PreviewFetchError('network', `GitHub 伺服器錯誤（${status}），請稍後再試。`);
     }
-    throw new PreviewFetchError('network', `讀取失敗（HTTP ${response.status}），請稍後再試。`);
+    throw new PreviewFetchError('network', `讀取失敗（HTTP ${status}），請稍後再試。`);
   }
   if (sawRateLimit) {
     throw new PreviewFetchError(
@@ -224,11 +178,11 @@ export async function fetchCommittedImageOriginal(
   let sawForbidden = false;
   let sawOversize = false;
   for (const url of urls) {
-    let result: { response: Response; body: Blob | boolean | null };
+    let result: { status: number; body: Blob | boolean | null };
     try {
       result = await fetchWithTimeout(
         url,
-        url.includes('api.github.com') ? { Accept: 'application/vnd.github.raw' } : {},
+        { headers: url.includes('api.github.com') ? { Accept: 'application/vnd.github.raw' } : {} },
         async (response) => {
           if (!response.ok) return isRateLimitResponse(response);
           return overBudget(response) ? null : response.blob();
@@ -239,7 +193,7 @@ export async function fetchCommittedImageOriginal(
       // The other host may still answer after a connection or body failure.
       continue;
     }
-    const { response, body } = result;
+    const { status, body } = result;
     if (body === null || body instanceof Blob) {
       if (body === null || body.size > PREVIEW_ORIGINAL_BUDGET_BYTES) {
         sawOversize = true;
@@ -251,7 +205,7 @@ export async function fetchCommittedImageOriginal(
       sawRateLimit = true;
       break;
     }
-    if (response.status === 403) sawForbidden = true;
+    if (status === 403) sawForbidden = true;
   }
   if (sawRateLimit) {
     throw new PreviewFetchError(

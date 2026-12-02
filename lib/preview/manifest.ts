@@ -2,8 +2,8 @@
  * Client-safe twin of the server manifest reader (`lib/article-images.ts`).
  *
  * Same math (prefix strip, traversal guard, width-sorted srcsets, fallback
- * src = serialized path), but the manifest arrives via
- * `fetch('/images/generated/articles.manifest.json')` instead of `node:fs`.
+ * src = serialized path), but the manifest arrives via a same-origin request
+ * instead of `node:fs`.
  *
  * Missing-manifest behavior matches the server (plain `<img>` fallback).
  *
@@ -16,6 +16,8 @@
  * A managed path absent from the manifest means its derivatives were never
  * generated (typical for brand-new branch uploads).
  */
+
+import { fetchWithTimeout } from './request';
 
 export const PREVIEW_GENERATED_PREFIX = '/images/generated/articles/';
 
@@ -48,12 +50,11 @@ export function resetPreviewManifestCache(): void {
 export async function loadPreviewManifest(): Promise<PreviewManifest | null> {
   if (cached !== undefined) return cached;
   try {
-    const response = await fetch('/images/generated/articles.manifest.json', { cache: 'no-store' });
-    if (!response.ok) {
-      cached = null;
-      return null;
-    }
-    const raw = (await response.json()) as unknown;
+    const { body: raw } = await fetchWithTimeout<unknown>(
+      '/images/generated/articles.manifest.json',
+      { cache: 'no-store' },
+      async (response) => response.ok ? response.json() : null
+    );
     if (!raw || typeof raw !== 'object' || !('items' in raw)) {
       cached = null;
       return null;
