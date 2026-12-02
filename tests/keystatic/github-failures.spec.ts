@@ -2,7 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { expect, test } from '@playwright/test';
-import matter from 'gray-matter';
+
+import { parseArticleFrontmatter } from '../../lib/article-frontmatter';
 
 // Runs under playwright.local.config.ts (fixed-port loopback admin:dev).
 // A rejected local save is injected with page.route; GitHub is never contacted.
@@ -61,14 +62,14 @@ test.describe('local editor session and save behavior', () => {
         (entry: { path: string }) => entry.path === relativeFile
       );
       expect(addition, 'Save must submit the article being edited').toBeDefined();
-      expect(matter(Buffer.from(addition.contents, 'base64').toString('utf8')).data.description).toBe(summary);
+      expect(parseArticleFrontmatter(Buffer.from(addition.contents, 'base64').toString('utf8')).data.description).toBe(summary);
       await expect(page.getByText(message, { exact: true })).toBeVisible();
       await expect(description).toHaveValue(summary);
       expect(readFileSync(file, 'utf8')).toBe(original);
 
       await page.unroute(update);
       await save.click();
-      await expect.poll(() => matter(readFileSync(file, 'utf8')).data.description).toBe(summary);
+      await expect.poll(() => parseArticleFrontmatter(readFileSync(file, 'utf8')).data.description).toBe(summary);
     } finally {
       rmSync(file, { force: true });
     }

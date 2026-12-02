@@ -32,9 +32,10 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { createProcessor } from '@mdx-js/mdx';
-import matter from 'gray-matter';
 import remarkGfm from 'remark-gfm';
 import sharp from 'sharp';
+
+import { parseArticleFrontmatter } from '../lib/article-frontmatter.ts';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(here, '..');
@@ -170,7 +171,7 @@ function checkReferencedSources(entries) {
     const article = path.join(ARTICLES_DIR, file.name);
     const articlePath = path.relative(ROOT, article).split(path.sep).join('/');
     try {
-      const { data, content } = matter(fs.readFileSync(article, 'utf8'));
+      const { data, content } = parseArticleFrontmatter(fs.readFileSync(article, 'utf8'));
       for (const image of new Set(referencedImages(content, data.cover, parser))) {
         if (typeof image !== 'string' || !image.trim().startsWith(GENERATED_PREFIX)) continue;
         const value = image.trim();

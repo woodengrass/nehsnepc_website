@@ -2,8 +2,8 @@ import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
-import matter from 'gray-matter';
 
+import { parseArticleFrontmatter } from '../../lib/article-frontmatter';
 import { ARTICLE_IMAGE_MAX_BYTES, figureTransformFilename } from '../../lib/keystatic/image-naming';
 import {
   buildMissingSecretsResponse,
@@ -62,7 +62,7 @@ function serializedToSourceAbs(serialized: string): string {
 }
 
 function extractCover(mdx: string): string | null {
-  const cover = matter(mdx).data.cover;
+  const cover = parseArticleFrontmatter(mdx).data.cover;
   return typeof cover === 'string' ? cover : null;
 }
 
@@ -244,7 +244,7 @@ test.describe('keystatic compat gate (local loopback)', () => {
       await saveEntry(page, fx.slug);
 
       const edited = readFileSync(file, 'utf8');
-      expect(matter(edited).data.title).toBe(fx.title);
+      expect(parseArticleFrontmatter(edited).data.title).toBe(fx.title);
       expect(edited).toMatch(new RegExp(`<Callout[^>]*title="${CALLOUT_PROBE}"`));
       expect(extractCover(edited)).toBe(forcedCover);
       expect(extractFigureSrcs(edited)).toEqual(figures);
