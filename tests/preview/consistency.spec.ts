@@ -1,11 +1,11 @@
 /**
- * Preview consistency spec (ADR-0006 drift gate).
+ * Preview consistency spec.
  *
  * Runs serverless like `tests/content/contract.spec.ts` (no dev server, no
  * network): every committed article is parsed both ways — production
  * `lib/content.ts` (gray-matter, node:fs) vs the client-safe
  * `lib/preview/frontmatter.ts` — and the structures must match. Version
- * pins, production plugin parity, manifest srcset math, and bundle
+ * pins, manifest srcset math, and bundle
  * isolation are asserted statically so any drift fails loudly.
  *
  * Browser-compile structure (headings/components/images in real rendered
@@ -24,7 +24,6 @@ import {
   PREVIEW_ORIGINAL_BUDGET_BYTES,
   PreviewFetchError,
   fetchCommittedImageOriginal,
-  fetchCommittedMdx,
   isSafeOriginalRel
 } from '../../lib/preview/github';
 import { readingMinutes } from '../../lib/content';
@@ -40,7 +39,7 @@ function installedVersion(pkg: string): string {
   return (JSON.parse(raw) as { version: string }).version;
 }
 
-test.describe('preview version lock (ADR-0006)', () => {
+test.describe('preview version lock', () => {
   test('pipeline constants match package.json pins and installed versions', () => {
     const pipelineSource = readSource('lib/preview/pipeline.ts');
     const pkg = JSON.parse(readSource('package.json')) as { dependencies: Record<string, string> };
@@ -66,21 +65,12 @@ test.describe('preview version lock (ADR-0006)', () => {
     }
   });
 
-  test('browser plugin configuration mirrors production render source', () => {
-    const production = readSource('app/tutorial/[slug]/page.tsx');
-    expect(production).toContain('remarkPlugins: [remarkGfm]');
-    expect(production).toContain("[rehypeAutolinkHeadings, { behavior: 'wrap' }]");
-    expect(production).toContain('rehypeSlug');
-    const pipeline = readSource('lib/preview/pipeline.ts');
-    expect(pipeline).toContain('remarkPlugins: [remarkGfm]');
-    expect(pipeline).toContain("[rehypeAutolinkHeadings, { behavior: 'wrap' }]");
-    expect(pipeline).toContain('rehypeSlug');
-    // Same component map keys on both sides.
+  test('browser component declarations mirror production render source', () => {
     const index = readSource('components/mdx/index.ts');
     for (const name of ['Figure', 'Callout', 'Model3D']) {
       expect(index).toContain(name);
     }
-    expect(pipeline).toContain("'Figure', 'Callout', 'Model3D', 'a'");
+    expect(readSource('lib/preview/pipeline.ts')).toContain("'Figure', 'Callout', 'Model3D', 'a'");
   });
 });
 
@@ -145,7 +135,7 @@ test.describe('preview manifest math parity', () => {
   });
 });
 
-test.describe('preview original fallback (ADR-0006 three states)', () => {
+test.describe('preview original fallback (three states)', () => {
   test('previewSourceRel mirrors generated prefix to the versioned source rel', () => {
     expect(previewSourceRel('/images/generated/articles/example/cover.jpg')).toBe('example/cover.jpg');
     expect(previewSourceRel('/images/generated/articles/a/b/c.png')).toBe('a/b/c.png');
@@ -295,47 +285,7 @@ test.describe('preview original fallback (ADR-0006 three states)', () => {
     );
   });
 
-  // Stall guard (ADR-0006): a never-resolving fetch must abort via the
-  // `timeoutMs` seam with the honest zh-TW timeout error — not hang. The
-  // 50 ms budget keeps this deterministic and fast; the 30 s production
-  // default (`PREVIEW_GITHUB_TIMEOUT_MS`) is proved by the stubbed-stall
-  // browser test in `page.spec.ts`.
-  test('stalled MDX fetch aborts with the timeout error, not a hang', async () => {
-    const realFetch = globalThis.fetch;
-    globalThis.fetch = ((_input: unknown, init?: { signal?: AbortSignal }) =>
-      new Promise<never>((_resolve, reject) => {
-        init?.signal?.addEventListener('abort', () =>
-          reject(new DOMException('The operation was aborted.', 'AbortError'))
-        );
-      })) as unknown as typeof fetch;
-    try {
-      const error = await fetchCommittedMdx('example', 'main', 50).catch((e: unknown) => e);
-      expect(error).toMatchObject({ name: 'PreviewFetchError', kind: 'timeout' });
-      expect((error as PreviewFetchError).message).toContain('逾時');
-    } finally {
-      globalThis.fetch = realFetch;
-    }
-  });
-
-  test('stalled image legs fall through to the honest placeholder path', async () => {
-    const realFetch = globalThis.fetch;
-    globalThis.fetch = ((_input: unknown, init?: { signal?: AbortSignal }) =>
-      new Promise<never>((_resolve, reject) => {
-        init?.signal?.addEventListener('abort', () =>
-          reject(new DOMException('The operation was aborted.', 'AbortError'))
-        );
-      })) as unknown as typeof fetch;
-    try {
-      await expect(fetchCommittedImageOriginal('example/new.jpg', 'main', 50)).rejects.toMatchObject(
-        {
-          name: 'PreviewFetchError',
-          kind: 'not-found'
-        }
-      );
-    } finally {
-      globalThis.fetch = realFetch;
-    }
-  });
+  // Stall guard (see lib/preview/github-requests-need-deadlines.adr.md) lives in github.test.ts.
 });
 
 test.describe('preview isolation + discoverability guards', () => {
@@ -357,7 +307,7 @@ test.describe('preview isolation + discoverability guards', () => {
 
   test('public routes never import preview code', () => {
     const hits: string[] = [];
-    const skipDirs = new Set(['node_modules', '.next', '.git', 'tests', '.omo']);
+    const skipDirs = new Set(['node_modules', 'tests']);
     const skipPrefixes = ['app/preview', 'lib/preview'];
     const walk = (dir: string) => {
       for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {

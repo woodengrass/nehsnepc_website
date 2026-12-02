@@ -16,7 +16,7 @@ export default defineConfig({
   fullyParallel: false,
   workers: 1,
   retries: 0,
-  reporter: [['list'], ['json', { outputFile: '.omo/evidence/preview-branch/preview-page-report.json' }]],
+  reporter: [['list'], ['json', { outputFile: '.agent/evidence/preview-branch/preview-page-report.json' }]],
   projects: [
     { name: 'desktop', use: { ...devices['Desktop Chrome'], viewport: { width: 1280, height: 900 } } },
     { name: 'mobile', use: { ...devices['Pixel 7'], viewport: { width: 390, height: 844 } } }

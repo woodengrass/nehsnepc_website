@@ -1,5 +1,5 @@
 /**
- * `/preview` browser gate (ADR-0006).
+ * `/preview` browser gate.
  *
  * QUOTA CONTRACT: unauthenticated `api.github.com` allows 60 req/hr per
  * origin IP. Dozens of local runs exhaust it, and then EVERY live assertion
@@ -29,7 +29,8 @@ function renderedStructure(body: Locator) {
       tag: heading.tagName,
       text: heading.textContent,
       id: heading.id,
-      anchor: heading.querySelector('a')?.getAttribute('href')
+      anchor: heading.querySelector('a')?.getAttribute('href'),
+      anchorText: heading.querySelector('a')?.textContent
     })),
     callouts: [...element.querySelectorAll('aside[data-type]')].map((aside) => aside.getAttribute('data-type')),
     images: [...element.querySelectorAll('figure img')].map((img) => img.getAttribute('alt')),
@@ -38,7 +39,7 @@ function renderedStructure(body: Locator) {
   }));
 }
 
-// Minimal stubbed article for the mobile readable-render check: no cover,
+// Minimal stubbed article for the content-rendering check: no cover,
 // no images, so the only GitHub traffic is the stubbed MDX fetch.
 const MOBILE_FIXTURE_H2 = ['夾具小節一', '夾具小節二'];
 const MOBILE_FIXTURE_MDX = [
@@ -87,6 +88,11 @@ test.describe('preview renders committed article like production', () => {
     const tutorialBody = page.getByRole('heading', { name: EXPECTED_H2[0], exact: true }).locator('..');
     await expect(tutorialBody.locator('h2')).toHaveText(EXPECTED_H2);
     const tutorial = await renderedStructure(tutorialBody);
+    for (const { id, text, anchor, anchorText } of tutorial.headings) {
+      expect(id).not.toBe('');
+      expect(anchor).toBe(`#${id}`);
+      expect(anchorText).toBe(text);
+    }
     expect(tutorial.callouts).toHaveLength(2);
     expect(tutorial.images).toHaveLength(1);
     expect(tutorial.tableRows.length).toBeGreaterThan(1);
@@ -148,10 +154,7 @@ test.describe('preview renders committed article like production', () => {
     await expect(page.locator('[data-preview-article] header')).not.toContainText('1970');
   });
 
-  // STUBBED: deterministic readable-render check with zero live
-  // dependency. The LIVE desktop test above covers production parity; this
-  // one proves the route renders readably on a narrow viewport.
-  test('mobile: article renders readably', async ({ page }) => {
+  test('preview renders the article title and section headings without indexing', async ({ page }) => {
     await page.route(/\/contents\/content\/articles\//, (route) =>
       route.fulfill({
         status: 200,
@@ -204,8 +207,14 @@ test.describe('preview renders committed article like production', () => {
   });
 
   test('malformed slug is rejected without a network call', async ({ page }) => {
+    const githubRequests: string[] = [];
+    await page.route(/^https:\/\/(api\.github\.com|raw\.githubusercontent\.com)\//, (route) => {
+      githubRequests.push(route.request().url());
+      return route.abort();
+    });
     await page.goto('/preview?slug=Bad%20Slug!');
     await expect(page.locator('[data-preview-root] [role="alert"]')).toContainText('格式不正確', { timeout: 30_000 });
+    expect(githubRequests).toEqual([]);
   });
 });
 

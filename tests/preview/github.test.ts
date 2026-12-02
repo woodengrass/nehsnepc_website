@@ -2,44 +2,70 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { fetchCommittedImageOriginal, fetchCommittedMdx } from '../../lib/preview/github';
 
-function stalledResponse(signal: AbortSignal) {
-  return new Response(new ReadableStream({
-    start(stream) {
-      // Bound the test run even when the caller fails to abort the body.
-      const deadline = setTimeout(() => stream.error(new Error('fixture body deadline elapsed')), 150);
-      signal.addEventListener('abort', () => {
-        clearTimeout(deadline);
-        stream.error(signal.reason);
-      }, { once: true });
-    }
-  }));
+// Stall guard (see lib/preview/github-requests-need-deadlines.adr.md).
+function waitForAbort(signal: AbortSignal, fail: (reason: unknown) => void) {
+  // Bound a failed test without mistaking the fixture deadline for a request abort.
+  const deadline = setTimeout(() => fail(new Error('fixture deadline elapsed')), 150);
+  signal.addEventListener('abort', () => {
+    clearTimeout(deadline);
+    fail(signal.reason);
+  }, { once: true });
 }
 
-test('GitHub deadline includes the body and image body failures use the alternate host', async (t) => {
-  t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
-    const host = new URL(url).hostname;
-    if (host === 'raw.githubusercontent.com') return new Response(new Uint8Array([1, 2, 3]));
-    if (url.includes('broken.jpg')) {
+for (const stage of ['headers', 'body'] as const) {
+  test(`GitHub deadlines abort stalled ${stage} for MDX and images`, async (t) => {
+    const requests: { host: string; signal: AbortSignal }[] = [];
+    const primaryAbortedAtFallback: boolean[] = [];
+    t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+      const host = new URL(url).hostname;
+      assert.ok(init.signal);
+      if (host === 'raw.githubusercontent.com') {
+        primaryAbortedAtFallback.push(requests.at(-1)?.signal.aborted ?? false);
+        if (stage === 'body') return new Response(new Uint8Array([1, 2, 3]));
+      }
+      const signal = init.signal;
+      requests.push({ host, signal });
+      if (stage === 'headers') return new Promise<never>((_, reject) => waitForAbort(signal, reject));
       return new Response(new ReadableStream({
         start(stream) {
-          stream.error(new Error('body disconnected'));
+          waitForAbort(signal, (reason) => stream.error(reason));
         }
       }));
-    }
-    assert.ok(init.signal);
-    return stalledResponse(init.signal);
-  });
+    });
 
-  const outcomes = await Promise.allSettled([
-    fetchCommittedMdx('example', 'main', 20),
-    fetchCommittedImageOriginal('example/stalled.jpg', 'main', 20),
-    fetchCommittedImageOriginal('example/broken.jpg', 'main', 20)
-  ]);
-  const results = outcomes.map((outcome) => {
-    if (outcome.status === 'rejected') return outcome.reason.kind ?? outcome.reason.message;
-    if ('raw' in outcome.value) return outcome.value.raw;
-    URL.revokeObjectURL(outcome.value.objectUrl);
-    return outcome.value.byteSize;
+    await assert.rejects(fetchCommittedMdx('example', 'main', 20), {
+      name: 'PreviewFetchError', kind: 'timeout', message: /逾時/
+    });
+    assert.deepEqual(requests.splice(0).map(({ host, signal }) => [host, signal.aborted]), [
+      ['api.github.com', true]
+    ]);
+
+    const image = fetchCommittedImageOriginal('example/stalled.jpg', 'main', 20);
+    if (stage === 'headers') {
+      await assert.rejects(image, { name: 'PreviewFetchError', kind: 'not-found' });
+      assert.deepEqual(requests.map(({ host, signal }) => [host, signal.aborted]), [
+        ['api.github.com', true],
+        ['raw.githubusercontent.com', true]
+      ]);
+    } else {
+      const { objectUrl, byteSize } = await image;
+      URL.revokeObjectURL(objectUrl);
+      assert.equal(byteSize, 3);
+    }
+    assert.deepEqual(primaryAbortedAtFallback, [true], 'image request must abort before the alternate host is tried');
   });
-  assert.deepEqual(results, ['timeout', 3, 3]);
+}
+
+test('A disconnected image body falls back to the alternate host', async (t) => {
+  t.mock.method(globalThis, 'fetch', async (url: string) => {
+    if (new URL(url).hostname === 'raw.githubusercontent.com') return new Response(new Uint8Array([1, 2, 3]));
+    return new Response(new ReadableStream({
+      start(stream) {
+        stream.error(new Error('body disconnected'));
+      }
+    }));
+  });
+  const { objectUrl, byteSize } = await fetchCommittedImageOriginal('example/broken.jpg', 'main', 20);
+  URL.revokeObjectURL(objectUrl);
+  assert.equal(byteSize, 3);
 });

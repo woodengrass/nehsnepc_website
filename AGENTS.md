@@ -170,11 +170,11 @@ The goal is to minimize unnecessary complexity.
 - `pnpm images:build` — regenerate AVIF/WebP site variants into `public/images/generated/` and regenerate article derivatives
 - `pnpm images:articles` — regenerate only the article image derivatives and manifest
 - `pnpm models:build` — transform GLB models from `assets/models/*.glb` to `public/models/opt/*.glb` (deduplication, pruning, resampling, and WebP textures via glTF Transform; inspect `scripts/optimize_models.js` before claiming Draco geometry compression)
-- `pnpm test:content` — validate articles, run content contract and image-generation tests, and run the content and preview `.test.ts` suites.
+- `pnpm test:content` — validate articles and run the content contract, article query, and image-generation tests.
 - `pnpm test:admin` — run the serverless guards (`test:admin:guards`), loopback editor tests (`test:admin:local`), and draft/published production workflow.
 - `pnpm test:contact` — run unit (`test:contact:unit`), configured browser (`test:contact:browser`), and missing-key browser (`test:contact:no-key`) checks in order.
 - `pnpm test:contact:production` — check contact behavior against a production build made with the intended contact key (blank for the fallback); `CONTACT_UNCONFIGURED=1` only selects which tests run.
-- `pnpm test:preview` — run preview consistency and offline browser checks, including the exposure calculator.
+- `pnpm test:preview` — run preview unit, consistency, and offline browser checks, including the exposure calculator.
 - `pnpm test:preview:live` — run the opt-in preview browser check against GitHub.
 
 ESLint runs separately from `next build`. No standalone typecheck or formatter is configured; `next build` includes TypeScript validation.
