@@ -2,8 +2,8 @@
 
 Date: 2026-12-03
 Source: agent
-From: docs\/adr/0001-commit-generated-image-variants.md
-From: docs\/adr/0004-build-article-image-derivatives.md
+From: docs/adr/0001-commit-generated-image-variants.md
+From: docs/adr/0004-build-article-image-derivatives.md
 
 ## Need
 幹部在瀏覽器儲存文章圖片後，不必另請維護者處理就能隨文章發布。

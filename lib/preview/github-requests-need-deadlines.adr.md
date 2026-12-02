@@ -2,7 +2,7 @@
 
 Date: 2026-12-03
 Source: agent
-From: docs\/adr/0006-client-preview-renderer.md
+From: docs/adr/0006-client-preview-renderer.md
 
 ## Need
 GitHub 連線停滯時，瀏覽器預覽仍須結束等待並顯示結果。
