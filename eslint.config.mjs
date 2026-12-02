@@ -1,3 +1,4 @@
+import { builtinModules } from 'node:module';
 import { defineConfig, globalIgnores } from 'eslint/config';
 import nextVitals from 'eslint-config-next/core-web-vitals';
 import nextTs from 'eslint-config-next/typescript';
@@ -14,18 +15,37 @@ const frontmatterRestrictions = [
   },
 ];
 
+const sourceFiles = '**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}';
+const previewFiles = `{lib,app}/preview/${sourceFiles}`;
+const archiveScene = 'lib/archive_scene.js';
+const heavyRuntimeRestriction = {
+  regex: '^(?:three|gsap|@google/model-viewer)(?:/|$)',
+  allowTypeImports: true,
+  message: "Use the feature's lazy loader (dynamic import): shared and initial route bundles must stay free of heavy runtimes. See AGENTS.md.",
+};
+const previewImportMessage = 'Use the published article API or move the caller into the preview feature: preview code is isolated from the public site. See docs/posts.md.';
+const previewImportRestriction = {
+  regex: '^(?:@/|(?:\\.\\.?/)*)?(?:app|lib)/preview(?:/|$)',
+  message: previewImportMessage,
+};
+const localPreviewImportRestriction = {
+  regex: '^(?:\\.\\.?/)+preview(?:/|$)',
+  message: previewImportMessage,
+};
+const nodeImportMessage = 'Use browser APIs or browser-safe modules: preview code runs in the browser. See docs/posts.md.';
+
 export default defineConfig([
   ...nextVitals,
   ...nextTs,
   {
-    files: ['**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}'],
+    files: [sourceFiles],
     ignores: ['lib/article-frontmatter.ts'],
     rules: {
       'no-restricted-syntax': ['error', ...frontmatterRestrictions],
     },
   },
   {
-    files: ['{lib,app}/preview/**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}'],
+    files: [previewFiles],
     ignores: ['lib/preview/request.ts'],
     rules: {
       'no-restricted-globals': ['error', {
@@ -38,21 +58,61 @@ export default defineConfig([
     },
   },
   {
-    files: ['**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}'],
-    // AboutExperience loads this scene through import().
-    ignores: ['lib/archive_scene.js'],
+    files: [sourceFiles],
+    ignores: [archiveScene],
     rules: {
       'no-restricted-imports': ['error', {
-        patterns: [{
-          regex: '^(?:three|gsap|@google/model-viewer)(?:/|$)',
-          allowTypeImports: true,
-          message: "Use the feature's lazy loader (dynamic import): shared and initial route bundles must stay free of heavy runtimes. See AGENTS.md.",
-        }],
+        patterns: [heavyRuntimeRestriction],
       }],
     },
   },
   {
-    files: ['tests/**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}'],
+    files: [sourceFiles],
+    ignores: [
+      previewFiles,
+      archiveScene,
+      // These test harnesses exercise the preview implementation directly.
+      'tests/preview/consistency.spec.ts',
+      'tests/preview/github.test.ts',
+      'tests/preview/mdx.test.ts',
+    ],
+    rules: {
+      'no-restricted-imports': ['error', {
+        patterns: [heavyRuntimeRestriction, previewImportRestriction],
+      }],
+    },
+  },
+  {
+    files: [`{app,lib}/${sourceFiles}`],
+    ignores: [previewFiles, archiveScene],
+    rules: {
+      'no-restricted-imports': ['error', {
+        patterns: [heavyRuntimeRestriction, previewImportRestriction, localPreviewImportRestriction],
+      }],
+    },
+  },
+  {
+    // AboutExperience loads this scene through import().
+    files: [archiveScene],
+    rules: {
+      'no-restricted-imports': ['error', {
+        patterns: [previewImportRestriction, localPreviewImportRestriction],
+      }],
+    },
+  },
+  {
+    files: [previewFiles],
+    rules: {
+      'no-restricted-imports': ['error', {
+        paths: builtinModules
+          .filter((name) => !name.startsWith('node:'))
+          .map((name) => ({ name, message: nodeImportMessage })),
+        patterns: [heavyRuntimeRestriction, { regex: '^node:', message: nodeImportMessage }],
+      }],
+    },
+  },
+  {
+    files: [`tests/${sourceFiles}`],
     rules: {
       'no-restricted-syntax': ['error', ...frontmatterRestrictions, {
         selector: [

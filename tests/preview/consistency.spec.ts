@@ -5,8 +5,7 @@
  * network): every committed article is parsed both ways — production
  * `lib/content.ts` (gray-matter, node:fs) vs the client-safe
  * `lib/preview/frontmatter.ts` — and the structures must match. Version
- * pins, manifest srcset math, and bundle
- * isolation are asserted statically so any drift fails loudly.
+ * pins and manifest srcset math are checked here for drift.
  *
  * Browser-compile structure (headings/components/images in real rendered
  * output) is covered by `tests/preview/page.spec.ts` against the live
@@ -288,49 +287,7 @@ test.describe('preview original fallback (three states)', () => {
   // Stall guard (see lib/preview/github-requests-need-deadlines.adr.md) lives in github.test.ts.
 });
 
-test.describe('preview isolation + discoverability guards', () => {
-  test('no node:* imports in the preview chunk', () => {
-    for (const rel of [
-      'lib/preview/github.ts',
-      'lib/preview/frontmatter.ts',
-      'lib/preview/pipeline.ts',
-      'lib/preview/manifest.ts',
-      'app/preview/page.tsx',
-      'app/preview/PreviewLoader.tsx',
-      'app/preview/PreviewClient.tsx',
-      'app/preview/PreviewRenderer.tsx'
-    ]) {
-      const source = readSource(rel);
-      expect(source, `${rel} must stay client-safe`).not.toMatch(/from\s+['"]node:|require\(['"]node:|require\(['"]fs['"]/);
-    }
-  });
-
-  test('public routes never import preview code', () => {
-    const hits: string[] = [];
-    const skipDirs = new Set(['node_modules', 'tests']);
-    const skipPrefixes = ['app/preview', 'lib/preview'];
-    const walk = (dir: string) => {
-      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-        const full = path.join(dir, entry.name);
-        const rel = path.relative(ROOT, full);
-        const relPosix = rel.split(path.sep).join('/');
-        if (skipPrefixes.some((prefix) => relPosix === prefix || relPosix.startsWith(`${prefix}/`))) continue;
-        if (entry.isDirectory()) {
-          if (skipDirs.has(entry.name) || entry.name.startsWith('.')) continue;
-          walk(full);
-          continue;
-        }
-        if (/\.(ts|tsx|js|mjs)$/.test(entry.name) !== true) continue;
-        const source = fs.readFileSync(full, 'utf8');
-        if (/lib\/preview|app\/preview|PreviewClient|PreviewRenderer|PreviewLoader/.test(source)) {
-          hits.push(rel);
-        }
-      }
-    };
-    walk(ROOT);
-    expect(hits).toEqual([]);
-  });
-
+test.describe('preview discoverability guards', () => {
   test('preview route is noindex, off robots-allow, off sitemap/nav', () => {
     const page = readSource('app/preview/page.tsx');
     expect(page).toContain('index: false');
