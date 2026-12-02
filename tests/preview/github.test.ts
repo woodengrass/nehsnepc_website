@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { fetchCommittedImageOriginal, fetchCommittedMdx } from '../../lib/preview/github';
+import { fetchCommittedImageOriginal, fetchCommittedMdx, PREVIEW_GITHUB_TIMEOUT_MS } from '../../lib/preview/github';
+import { loadPreviewManifest, resetPreviewManifestCache } from '../../lib/preview/manifest';
 
 // Stall guard (see lib/preview/github-requests-need-deadlines.adr.md).
 function waitForAbort(signal: AbortSignal, fail: (reason: unknown) => void) {
@@ -53,6 +54,37 @@ for (const stage of ['headers', 'body'] as const) {
       assert.equal(byteSize, 3);
     }
     assert.deepEqual(primaryAbortedAtFallback, [true], 'image request must abort before the alternate host is tried');
+  });
+
+  test(`Preview manifest falls back when ${stage} stall`, async (t) => {
+    resetPreviewManifestCache();
+    t.after(resetPreviewManifestCache);
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    let signal: AbortSignal | undefined;
+    let settled = false;
+    t.mock.method(globalThis, 'fetch', (_url: string, init: RequestInit) => {
+      signal = init.signal ?? undefined;
+      if (stage === 'headers') {
+        return new Promise<never>((_, reject) => {
+          signal?.addEventListener('abort', () => reject(signal?.reason), { once: true });
+        });
+      }
+      return Promise.resolve(new Response(new ReadableStream({
+        start(stream) {
+          signal?.addEventListener('abort', () => stream.error(signal?.reason), { once: true });
+        }
+      })));
+    });
+
+    const manifest = loadPreviewManifest().then((value) => {
+      settled = true;
+      return value;
+    });
+    await Promise.resolve();
+    assert.equal(settled, false, 'a pending manifest must still be loading before the deadline');
+    t.mock.timers.tick(PREVIEW_GITHUB_TIMEOUT_MS);
+    assert.equal(signal?.aborted, true, `stalled manifest ${stage} still pending after the preview deadline`);
+    assert.equal(await manifest, null);
   });
 }
 
