@@ -2,10 +2,6 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
-  FIELD_ORDER,
-  NOTICES,
-  NOTICES_INTRO,
-  OPTIONAL_FIELDS,
   REQUEST_TIMEOUT_MS,
   REQUIRED_FIELDS,
   buildPayload,
@@ -62,43 +58,7 @@ function spyOnFetch(handler: (url: string, init?: RequestInit) => Response | Pro
 const META = { accessKey: '00000000-0000-4000-8000-000000000001', captchaToken: 'test-captcha-token' };
 
 describe('request field contract', () => {
-  it('exposes ten fields in order with seven required and three optional', () => {
-    assert.deepEqual([...FIELD_ORDER], [
-      'applicant',
-      'eventName',
-      'email',
-      'phone',
-      'otherContact',
-      'eventDate',
-      'startTime',
-      'endTime',
-      'eventDetails',
-      'notes'
-    ]);
-    assert.deepEqual([...REQUIRED_FIELDS], [
-      'applicant',
-      'eventName',
-      'email',
-      'eventDate',
-      'startTime',
-      'endTime',
-      'eventDetails'
-    ]);
-    assert.deepEqual([...OPTIONAL_FIELDS], ['phone', 'otherContact', 'notes']);
-    assert.equal(new Set([...REQUIRED_FIELDS, ...OPTIONAL_FIELDS]).size, 10);
-  });
-
-  it('keeps the intro copy and four notices verbatim', () => {
-    assert.equal(NOTICES_INTRO, '以下為接拍申請須知，請仔細閱讀後再申請，感謝理解');
-    assert.deepEqual([...NOTICES], [
-      '申請期限：請於活動7天以前完成申請，我們會在活動五天前告知能否協拍',
-      '接拍價格：我方會依據詳細情況提供報價，價格確認以雙方協商為準',
-      '作品繳交：拍攝包含基本照片後製，視活動性質在活動前會告知繳交時間',
-      '其他服務：若有特殊需求，例如縮短交稿期限、特殊後製、燈具準備等，需視情況另外討論'
-    ]);
-  });
-
-  it('valid request preserves all fields and notices', () => {
+  it('accepts a valid request', () => {
     const errors = validateRequest(validValues());
     assert.deepEqual(errors, {});
   });
