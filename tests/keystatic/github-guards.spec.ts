@@ -44,8 +44,8 @@ const FULL_ENV = {
 
 const apiRequest = (url: string, init?: RequestInit) => new Request(url, init);
 
-test.describe('task 6: github-mode guards (static, no live github)', () => {
-  test('todo 1 semantics kept: local only on dev+flag, lengths incl 31-char fail', () => {
+test.describe('github-mode guards (static, no live github)', () => {
+  test('local mode requires development with the flag and secrets need sufficient length', () => {
     expect(isLocalMode({ NODE_ENV: 'development', NEXT_PUBLIC_KEYSTATIC_LOCAL_MODE: '1' } as NodeJS.ProcessEnv)).toBe(true);
     expect(isLocalMode({ NODE_ENV: 'development' } as NodeJS.ProcessEnv)).toBe(false);
     expect(isLocalMode({ NODE_ENV: 'production', NEXT_PUBLIC_KEYSTATIC_LOCAL_MODE: '1' } as NodeJS.ProcessEnv)).toBe(false);

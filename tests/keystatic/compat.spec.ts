@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import matter from 'gray-matter';
 
 import { ARTICLE_IMAGE_MAX_BYTES, figureTransformFilename } from '../../lib/keystatic/image-naming';
@@ -14,14 +14,14 @@ import {
 
 const ROOT = process.cwd();
 const ARTICLES_DIR = path.join(ROOT, 'content', 'articles');
-// Editor-managed sources: Keystatic writes versioned originals directly here
-// (ADR-0004); generated derivatives live gitignored under
+// Keystatic writes versioned originals here; generated derivatives live under
 // public/images/generated/articles/.
 const ASSETS_DIR = path.join(ROOT, 'assets', 'articles');
 const GENERATED_DIR = path.join(ROOT, 'public', 'images', 'generated', 'articles');
 const MANIFEST_FILE = path.join(ROOT, 'public', 'images', 'generated', 'articles.manifest.json');
 const HERO_SRC = path.join(ROOT, 'assets', 'sources', 'hero-1.jpg');
 const CONTACT_SRC = path.join(ROOT, 'assets', 'sources', 'contact-bg.jpg');
+const EVIDENCE_DIR = path.join(ROOT, '.agent', 'evidence', 'admin-workflow');
 
 const runId = randomUUID();
 const FIXTURES = [
@@ -81,11 +81,10 @@ function extractPoster(mdx: string): string | null {
 
 const ownedFixtures = new Set<string>();
 const notes: string[] = [];
-const imageSerializations: Record<string, { cover: string | null; figures: string[]; poster: string | null }> = {};
 
 test.describe('keystatic compat gate (local loopback)', () => {
   test.beforeAll(async () => {
-    mkdirSync(path.join(ROOT, '.omo', 'evidence'), { recursive: true });
+    mkdirSync(EVIDENCE_DIR, { recursive: true });
     for (const fx of FIXTURES) {
       const dst = path.join(ARTICLES_DIR, `${fx.slug}.mdx`);
       expect(existsSync(path.join(ASSETS_DIR, fx.slug))).toBe(false);
@@ -136,7 +135,7 @@ test.describe('keystatic compat gate (local loopback)', () => {
       }
     }
     writeFileSync(
-      path.join(ROOT, '.omo', 'evidence', 'task-1-playwright-notes.log'),
+      path.join(EVIDENCE_DIR, 'compat-notes.log'),
       `${notes.join('\n')}\n`
     );
   });
@@ -173,8 +172,9 @@ test.describe('keystatic compat gate (local loopback)', () => {
     await expect(page.getByText('Articles', { exact: false }).first()).toBeVisible({ timeout: 90_000 });
   });
 
-  for (const fx of FIXTURES) {
-    test(`migrate ${fx.title} through real image controls`, async ({ page }) => {
+  test('Uploads keep distinct names and survive later saves', async ({ page }) => {
+    const figureNames: string[] = [];
+    for (const fx of FIXTURES) {
       const file = path.join(ARTICLES_DIR, `${fx.slug}.mdx`);
       await openEntry(page, fx.slug);
 
@@ -222,7 +222,7 @@ test.describe('keystatic compat gate (local loopback)', () => {
       expect(sha256(serializedToSourceAbs(forcedCover)), 'cover bytes must equal hero-1.jpg').toBe(
         sha256(HERO_SRC)
       );
-      expect(figures.length, 'Figure src must exist').toBeGreaterThanOrEqual(1);
+      expect(figures, 'one Figure src must be serialized').toHaveLength(1);
       expect(figures[0], 'Figure src must migrate under the managed prefix').toContain(
         `/images/generated/articles/${fx.slug}/`
       );
@@ -233,76 +233,43 @@ test.describe('keystatic compat gate (local loopback)', () => {
       );
       // Model3D.poster stays a text path (no upload, no uuid).
       expect(poster).toBe('/images/generated/hero-1280.webp');
-      // Uploaded bytes must exist on disk as versioned sources under assets/.
-      for (const p of [cover, ...figures].filter(Boolean) as string[]) {
-        const abs = serializedToSourceAbs(p);
-        expect(existsSync(abs), `versioned source must exist: ${p}`).toBe(true);
-      }
-      imageSerializations[fx.slug] = { cover, figures, poster };
-
-      // Keystatic can leave Save enabled even when clicking it is a no-op.
-      const h1 = sha256(file);
-      const noOpWrites: string[] = [];
-      page.on('request', (req) => {
-        if (req.method() === 'POST' && req.url().endsWith('/api/keystatic/update')) noOpWrites.push(req.url());
-      });
-      await page.getByRole('button', { name: /^save$/i }).click();
-      await page.reload();
-      await expect(page.getByLabel(/標題/).first()).toHaveValue('Compat Gate Upload Fixture');
-      expect(noOpWrites).toEqual([]);
-      const h2 = sha256(file);
-      notes.push(`${fx.slug} noop h1=${h1} h2=${h2}`);
-      expect(h2).toBe(h1);
-    });
-
-    test(`exact title + Callout delta on ${fx.title}`, async ({ page }) => {
-      const file = path.join(ARTICLES_DIR, `${fx.slug}.mdx`);
-      const before = readFileSync(file, 'utf8');
-      const beforeHash = sha256(file);
-      await openEntry(page, fx.slug);
+      figureNames.push(path.posix.basename(figures[0]));
 
       const titles = page.getByLabel(/標題/);
-      await expect(titles.first()).toBeVisible({ timeout: 60_000 });
       await titles.first().fill(fx.title);
-      // First Callout block title lives inside its Edit modal (discriminated
-      // by the Type field); the newly appeared Title input is the modal's.
-      const titleCountBefore = await titles.count();
-      await editFirstBlockWith(page, 'Callout', async () => {
-        const modalTitle = page.getByLabel(/標題/).nth(titleCountBefore);
-        await modalTitle.waitFor({ state: 'visible', timeout: 30_000 });
-        await modalTitle.fill(CALLOUT_PROBE);
-      });
-      notes.push(`${fx.slug} callout title edited`);
-
+      const dialog = await openBlockModal(page, '類型');
+      await dialog.getByLabel(/標題/).fill(CALLOUT_PROBE);
+      await dialog.getByRole('button', { name: 'Done' }).click();
+      await expect(dialog).toBeHidden();
       await saveEntry(page, fx.slug);
-      const after = readFileSync(file, 'utf8');
-      expect(after).toContain(fx.title);
-      expect(after).toContain(CALLOUT_PROBE);
-      expect(sha256(file)).not.toBe(beforeHash);
-      // Image serializations must be preserved across the delta save.
-      const prev = imageSerializations[fx.slug];
-      if (prev) {
-        expect(extractCover(after)).toBe(prev.cover);
-        expect(extractFigureSrcs(after)).toEqual(prev.figures);
-      }
-      expect(extractPoster(after)).toBe('/images/generated/hero-1280.webp');
-      // Semantic diff for evidence (title + callout lines only, plus prior image migration).
-      const diffPath = path.join(ROOT, '.omo', 'evidence', `task-1-diff-${fx.slug}.txt`);
-      mkdirSync(path.dirname(diffPath), { recursive: true });
-      writeFileSync(diffPath, semanticDiff(before, after));
-      void diffPath;
-    });
-  }
 
-  test('same-basename Figure uploads stay collision-safe across entries', async () => {
-    const a = imageSerializations[FIXTURES[0].slug]?.figures[0];
-    const b = imageSerializations[FIXTURES[1].slug]?.figures[0];
-    expect(a).toBeTruthy();
-    expect(b).toBeTruthy();
-    notes.push(`cross-entry figures a=${a} b=${b}`);
-    expect(a).not.toBe(b);
-    expect(a).toMatch(/contact-bg\.jpg$/i);
-    expect(b).toMatch(/contact-bg\.jpg$/i);
+      const edited = readFileSync(file, 'utf8');
+      expect(matter(edited).data.title).toBe(fx.title);
+      expect(edited).toMatch(new RegExp(`<Callout[^>]*title="${CALLOUT_PROBE}"`));
+      expect(extractCover(edited)).toBe(forcedCover);
+      expect(extractFigureSrcs(edited)).toEqual(figures);
+      expect(extractPoster(edited)).toBe(poster);
+      expect(edited).toContain('<Model3D src="/models/opt/probe.glb"');
+      writeFileSync(path.join(EVIDENCE_DIR, `compat-diff-${fx.slug}.txt`), semanticDiff(after, edited));
+
+      // Keystatic can leave Save enabled even when clicking it is a no-op.
+      await page.reload();
+      await expect(titles.first()).toHaveValue(fx.title);
+      const noOpWrites: string[] = [];
+      const captureWrites = (req: import('@playwright/test').Request) => {
+        if (req.method() === 'POST' && req.url().endsWith('/api/keystatic/update')) noOpWrites.push(req.url());
+      };
+      page.on('request', captureWrites);
+      await page.getByRole('button', { name: /^save$/i }).click();
+      await page.reload();
+      await expect(titles.first()).toHaveValue(fx.title);
+      page.off('request', captureWrites);
+      expect(noOpWrites).toEqual([]);
+      expect(readFileSync(file, 'utf8')).toBe(edited);
+      expect(sha256(serializedToSourceAbs(forcedCover))).toBe(sha256(HERO_SRC));
+      expect(sha256(serializedToSourceAbs(figures[0]))).toBe(sha256(CONTACT_SRC));
+    }
+    expect(new Set(figureNames).size, 'same-basename uploads must produce distinct filenames').toBe(FIXTURES.length);
   });
 });
 
@@ -329,36 +296,8 @@ async function uploadThroughChooser(
     .toBeGreaterThanOrEqual(1);
 }
 
-async function uploadFigureThroughModal(page: import('@playwright/test').Page, filePath: string) {
-    // The Figure block lives inside the MDX document editor: open each block
-  // Edit modal in document order until the dialog shows the Figure schema
-  // (寬度/高度 labels, zh-TW). Confirm with the dialog's Done button.
-  const edits = page.getByRole('button', { name: 'Edit', exact: true });
-  const total = await edits.count();
-  const dialog = page.getByRole('dialog');
-  let opened = false;
-  for (let i = 0; i < total; i++) {
-    await edits.nth(i).click({ timeout: 15_000 });
-    await page.waitForTimeout(1_500);
-    const widthVisible = await dialog.getByText('寬度', { exact: true }).first().isVisible().catch(() => false);
-    const heightVisible = await dialog.getByText('高度', { exact: true }).first().isVisible().catch(() => false);
-    if (widthVisible || heightVisible) {
-      opened = true;
-      break;
-    }
-    await page.keyboard.press('Escape');
-    await page.waitForTimeout(1_000);
-  }
-  if (!opened) throw new Error('Figure block Edit modal (寬度/高度) not found');
-  // Fixture Figure src points outside the image directory, so the modal shows
-  // Choose file; defensively clear a stale value first (dialog-scoped only).
-  const modalRemove = dialog.getByRole('button', { name: 'Remove', exact: true });
-  if ((await modalRemove.count()) > 0) {
-    await modalRemove.first().click({ timeout: 15_000 });
-    await expect
-      .poll(async () => dialog.getByRole('button', { name: 'Choose file', exact: true }).count(), { timeout: 30_000 })
-      .toBeGreaterThanOrEqual(1);
-  }
+async function uploadFigureThroughModal(page: Page, filePath: string) {
+  const dialog = await openBlockModal(page, '寬度');
   await uploadThroughChooser(
     page,
     dialog.getByRole('button', { name: 'Choose file', exact: true }).first(),
@@ -366,38 +305,22 @@ async function uploadFigureThroughModal(page: import('@playwright/test').Page, f
     dialog
   );
   await dialog.getByRole('button', { name: 'Done' }).first().click({ timeout: 15_000 });
-  await page.waitForTimeout(1_500);
+  await expect(dialog).toBeHidden();
 }
 
-async function editFirstBlockWith(
-  page: import('@playwright/test').Page,
-  label: string,
-  fn: () => Promise<void>
-) {
-  // Open component-block Edit modals in document order; the Callout schema is
-  // discriminated by its 類型 (Type) select field (Figure/Model3D have no 類型).
-  // Confirm with the dialog's Done button so the modal Title edit commits.
+async function openBlockModal(page: Page, fieldLabel: string) {
   const edits = page.getByRole('button', { name: 'Edit', exact: true });
+  await expect(edits.first()).toBeVisible();
   const total = await edits.count();
   const dialog = page.getByRole('dialog');
-  let opened = false;
   for (let i = 0; i < total; i++) {
     await edits.nth(i).click({ timeout: 15_000 });
-    await page.waitForTimeout(1_500);
-    if (label === 'Callout') {
-      const typeVisible = await dialog.getByText('類型', { exact: true }).first().isVisible().catch(() => false);
-      if (typeVisible) {
-        opened = true;
-        break;
-      }
-    }
+    await expect(dialog.getByRole('button', { name: 'Done' })).toBeVisible();
+    if (await dialog.getByText(fieldLabel, { exact: true }).first().isVisible()) return dialog;
     await page.keyboard.press('Escape');
-    await page.waitForTimeout(1_000);
+    await expect(dialog).toBeHidden();
   }
-  if (!opened) throw new Error(`${label} block Edit modal not found`);
-  await fn();
-  await dialog.getByRole('button', { name: 'Done' }).first().click({ timeout: 15_000 });
-  await page.waitForTimeout(1_500);
+  throw new Error(`block Edit modal containing ${JSON.stringify(fieldLabel)} not found`);
 }
 
 async function openEntry(page: import('@playwright/test').Page, slug: string) {
