@@ -17,17 +17,16 @@ export default defineConfig({
   fullyParallel: false,
   workers: 1,
   retries: 0,
-  reporter: [['list'], ['json', { outputFile: '.omo/evidence/task-9-production-report.json' }]],
+  reporter: [['list'], ['json', { outputFile: '.agent/evidence/admin-production-report.json' }]],
   use: {
     baseURL: BASE_URL,
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure'
   },
-  // Full matrix: desktop 1440x1000 + mobile 390x844. Both specs are cheap
-  // served-HTML/JS asserts, so doubling projects costs seconds, not minutes.
+  // The gateway renders in both viewports. Bundle isolation only makes requests.
   projects: [
     { name: 'desktop', use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 1000 } } },
-    { name: 'mobile', use: { ...devices['Pixel 5'], viewport: { width: 390, height: 844 } } }
+    { name: 'mobile', testIgnore: 'bundle-isolation.spec.ts', use: { ...devices['Pixel 5'], viewport: { width: 390, height: 844 } } }
   ],
   webServer: {
     command: `pnpm exec next start -p ${PORT} --hostname 127.0.0.1`,

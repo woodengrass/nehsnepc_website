@@ -19,7 +19,7 @@ export default defineConfig({
   fullyParallel: false,
   workers: 1,
   retries: 0,
-  reporter: [['list'], ['json', { outputFile: '.omo/evidence/task-9-local-report.json' }]],
+  reporter: [['list'], ['json', { outputFile: '.agent/evidence/admin-local-report.json' }]],
   use: {
     baseURL: BASE_URL,
     trace: 'retain-on-failure',

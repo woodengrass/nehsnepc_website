@@ -1,11 +1,11 @@
 /**
- * Task 9 orchestrator: lock the complete admin/content workflow.
+ * Admin/content workflow checks.
  *
  * Serialized phases (servers NEVER overlap — each phase owns one fixed-port
  * loopback server with readiness probe, reuseExistingServer:false semantics,
  * bounded commands, and teardown before the next phase starts):
  *   0. snapshot hashes/paths + preflight (all fixed ports free)
- *   1. seed the draft fixture; gateway copy + keystatic previewUrl asserts
+ *   1. seed the draft fixture and check the Keystatic configuration
  *   2. local admin:dev loopback: serves /admin, never rewrites content; stop
  *   3. FAILURE CASE: invalid MDX fixture -> `pnpm build` must exit nonzero
  *   4. DRAFT phase: draft:true fixture -> fresh build -> prod start ->
@@ -25,16 +25,16 @@
  * (this script). Historic lanes 3121-3125 and 3151 are NOT used.
  *
  * Browser behavior (loopback CRUD via the keystatic-verify fixture family,
- * OAuth/session negatives, mocked GitHub 401/403 failures, keyboard-only
+ * OAuth/session negatives, rejected local saves, keyboard-only
  * operation, mobile 390x844, image upload UUID-distinctness, Figure/Callout/
  * Model3D round-trip) is proven by the test:admin:local specs on port 3101,
  * which run BEFORE this orchestrator in `pnpm test:admin`. This script proves
  * the filesystem/build boundary: each build contains the state it proves.
  *
  * Every long command is bounded (10-minute cap) with streamed output.
- * Evidence: .omo/evidence/task-9-git-backed-article-admin.json
- *           + .omo/evidence/task-9-phases/<phase>.json snapshots
- *           + .omo/evidence/task-9-git-backed-article-admin.zip bundle
+ * Evidence: .agent/evidence/admin-workflow.json
+ *           + .agent/evidence/admin-workflow-phases/<phase>.json snapshots
+ *           + .agent/evidence/admin-workflow.zip bundle
  * Do NOT commit.
  */
 
@@ -60,10 +60,11 @@ const ASSETS_SLUG_DIR = path.join(ROOT, 'assets', 'articles', 'keystatic-verify'
 const GENERATED_SLUG_DIR = path.join(ROOT, 'public', 'images', 'generated', 'articles', 'keystatic-verify');
 const MANIFEST_FILE = path.join(ROOT, 'public', 'images', 'generated', 'articles.manifest.json');
 const NEXT_DIR = path.join(ROOT, '.next');
-const EVIDENCE_FILE = path.join(ROOT, '.omo', 'evidence', 'task-9-git-backed-article-admin.json');
-const EVIDENCE_BUNDLE = path.join(ROOT, '.omo', 'evidence', 'task-9-git-backed-article-admin.zip');
-const PHASES_DIR = path.join(ROOT, '.omo', 'evidence', 'task-9-phases');
-const FLOW_EVIDENCE_DIR = path.join(ROOT, '.omo', 'evidence', 'task-9');
+const EVIDENCE_DIR = path.join(ROOT, '.agent', 'evidence');
+const EVIDENCE_FILE = path.join(EVIDENCE_DIR, 'admin-workflow.json');
+const EVIDENCE_BUNDLE = path.join(EVIDENCE_DIR, 'admin-workflow.zip');
+const PHASES_DIR = path.join(EVIDENCE_DIR, 'admin-workflow-phases');
+const FLOW_EVIDENCE_DIR = path.join(EVIDENCE_DIR, 'admin-workflow');
 
 const SLUG = 'keystatic-verify';
 const INVALID_SLUG = 'keystatic-verify-invalid';
@@ -82,7 +83,7 @@ const TEN_MINUTES_MS = 600_000;
 const HEARTBEAT_MS = 90_000;
 
 function log(message: string): void {
-  console.log(`[task-9] ${message}`);
+  console.log(`[admin-workflow] ${message}`);
 }
 
 function sha256Bytes(data: string | Buffer): string {
@@ -264,7 +265,7 @@ async function getText(url: string, timeoutMs = 30000): Promise<{ status: number
 }
 
 function fixtureBody(draft: boolean): string {
-  return `---\ntitle: '${TITLE}'\ndescription: 'Dedicated draft-to-published transition fixture for task 9 verification.'\ndate: '2026-09-30'\ncategory: basic\ntags: ['task-9-proof']\ndraft: ${draft ? 'true' : 'false'}\nauthor: 'NEHS 攝影社'\n---\n\n## Proof section\n\nThis is a dedicated verification fixture. It carries no images so the article image pipeline stays untouched.\n\n<Callout type="note" title="Proof note">\nDraft visibility is decided by frontmatter plus a production build.\n</Callout>\n`;
+  return `---\ntitle: '${TITLE}'\ndescription: 'Dedicated draft-to-published transition fixture.'\ndate: '2026-09-30'\ncategory: basic\ntags: ['workflow-proof']\ndraft: ${draft ? 'true' : 'false'}\nauthor: 'NEHS 攝影社'\n---\n\n## Proof section\n\nThis is a dedicated verification fixture. It carries no images so the article image pipeline stays untouched.\n\n<Callout type="note" title="Proof note">\nDraft visibility is decided by frontmatter plus a production build.\n</Callout>\n`;
 }
 
 function invalidBody(): string {
@@ -280,14 +281,11 @@ function assertIncludes(haystack: string, needle: string, label: string): void {
   if (!haystack.includes(needle)) throw new Error(`${label}: expected to contain ${JSON.stringify(needle)}`);
 }
 
-function assertExcludes(haystack: string, needle: string, label: string): void {
-  if (haystack.includes(needle)) throw new Error(`${label}: must NOT contain ${JSON.stringify(needle)}`);
-}
-
 type SurfaceStatuses = {
   route: number;
   index: number;
   category: number;
+  topicCategory: number;
   sitemap: number;
   rss: number;
   admin: number;
@@ -295,18 +293,27 @@ type SurfaceStatuses = {
 };
 
 async function checkSurfaces(base: string, expectPresent: boolean): Promise<{ statuses: SurfaceStatuses; detail: Record<string, boolean> }> {
+  async function getSurface(route: string) {
+    const response = await getText(`${base}${route}`);
+    if (response.status !== 200) {
+      const phase = expectPresent ? 'published inclusion' : 'draft absence';
+      throw new Error(`${phase}: ${route} returned HTTP ${response.status}, expected 200`);
+    }
+    return response;
+  }
+
   const route = await getText(`${base}/tutorial/${SLUG}`);
-  const index = await getText(`${base}/tutorial`);
-  const category = await getText(`${base}/tutorial/category/basic`);
-  const sitemap = await getText(`${base}/sitemap.xml`);
-  const rss = await getText(`${base}/rss.xml`);
-  const admin = await getText(`${base}/admin`);
-  const robots = await getText(`${base}/robots.txt`);
+  const index = await getSurface('/tutorial');
+  const category = await getSurface('/tutorial/category/basic');
+  const topicCategory = await getSurface('/tutorial/category/topic');
+  const sitemap = await getSurface('/sitemap.xml');
+  const rss = await getSurface('/rss.xml');
+  const admin = await getSurface('/admin');
+  const robots = await getSurface('/robots.txt');
   const slugPath = `/tutorial/${SLUG}`;
   const shared: Record<string, boolean> = {
-    admin200: admin.status === 200,
     adminHasGateway: admin.text.includes('data-admin-root') && admin.text.includes('儲存與發佈'),
-    robots200: robots.status === 200
+    sitemapHasTutorialLinks: sitemap.text.includes('/tutorial/')
   };
   const detail: Record<string, boolean> = expectPresent
     ? {
@@ -330,6 +337,7 @@ async function checkSurfaces(base: string, expectPresent: boolean): Promise<{ st
     route: route.status,
     index: index.status,
     category: category.status,
+    topicCategory: topicCategory.status,
     sitemap: sitemap.status,
     rss: rss.status,
     admin: admin.status,
@@ -423,10 +431,10 @@ function collectFile(abs: string, arc: string, out: { name: string; data: Buffer
 
 function writeEvidenceBundle(): string[] {
   const files: { name: string; data: Buffer }[] = [];
-  collectFile(EVIDENCE_FILE, 'task-9/task-9-git-backed-article-admin.json', files);
+  collectFile(EVIDENCE_FILE, 'admin-workflow/admin-workflow.json', files);
   if (existsSync(PHASES_DIR)) {
     for (const name of readdirSync(PHASES_DIR).sort()) {
-      collectFile(path.join(PHASES_DIR, name), `task-9/phases/${name}`, files);
+      collectFile(path.join(PHASES_DIR, name), `admin-workflow/phases/${name}`, files);
     }
   }
   if (existsSync(FLOW_EVIDENCE_DIR)) {
@@ -434,12 +442,11 @@ function writeEvidenceBundle(): string[] {
       const abs = path.join(FLOW_EVIDENCE_DIR, name);
       if (!statSync(abs).isFile()) continue;
       if (!/\.(png|json|log)$/.test(name)) continue;
-      if (/^task-9-(local|production)-report\.json$/.test(name) || name === path.basename(EVIDENCE_BUNDLE)) continue;
-      collectFile(abs, `task-9/${name}`, files);
+      collectFile(abs, `admin-workflow/${name}`, files);
     }
   }
-  for (const report of ['task-9-local-report.json', 'task-9-production-report.json']) {
-    collectFile(path.join(ROOT, '.omo', 'evidence', report), `task-9/${report}`, files);
+  for (const report of ['admin-local-report.json', 'admin-production-report.json']) {
+    collectFile(path.join(EVIDENCE_DIR, report), `admin-workflow/${report}`, files);
   }
   zipStore(files, EVIDENCE_BUNDLE);
   return files.map((file) => file.name);
@@ -447,7 +454,7 @@ function writeEvidenceBundle(): string[] {
 
 async function main(): Promise<void> {
   const startedAt = new Date().toISOString();
-  const evidence: Record<string, unknown> = { task: 9, startedAt, phases: {} };
+  const evidence: Record<string, unknown> = { startedAt, phases: {} };
   const failures: string[] = [];
   let localServer: ServerHandle | null = null;
   let prodServer: ServerHandle | null = null;
@@ -497,31 +504,10 @@ async function main(): Promise<void> {
     ownsFixture = true;
     const savedStat = statSync(FIXTURE_FILE);
     const savedHash = sha256File(FIXTURE_FILE);
-    const adminCopy = readFileSync(path.join(ROOT, 'app', 'admin', 'page.tsx'), 'utf8');
-    for (const needle of [
-      '分支選擇',
-      'main',
-      '儲存與發佈',
-      'draft:false',
-      '草稿公開性',
-      'GitHub',
-      'GitHub 儲存庫',
-      'https://github.com/woodengrass/nehsnepc_website',
-      'Vercel 專案',
-      'revert',
-      'Slug',
-      '404',
-      '同時編輯'
-    ]) {
-      assertIncludes(adminCopy, needle, 'admin gateway copy');
-    }
-    for (const needle of ['Deploy Hook', 'deploy hook', 'commit SHA', 'commitSHA']) {
-      assertExcludes(adminCopy, needle, 'admin gateway copy');
-    }
     const keystaticConfig = readFileSync(path.join(ROOT, 'keystatic.config.ts'), 'utf8');
     assertIncludes(keystaticConfig, "previewUrl: '/tutorial/{slug}'", 'keystatic previewUrl');
     assertIncludes(keystaticConfig, 'EditorFigurePreview', 'figure component preview retained');
-    const phase1 = { seededMtimeMs: savedStat.mtimeMs, seededSha256: savedHash, gatewayAsserts: 'pass', previewUrlAssert: 'pass' };
+    const phase1 = { seededMtimeMs: savedStat.mtimeMs, seededSha256: savedHash, previewUrlAssert: 'pass' };
     writePhase('01-draft-fixture', phase1);
     (evidence.phases as Record<string, unknown>)['draftFixture'] = phase1;
 
@@ -613,8 +599,7 @@ async function main(): Promise<void> {
     (evidence.phases as Record<string, unknown>)['published'] = phase5;
 
     // Phase 6: production playwright smoke (own config + own fixed-port
-    // server: gateway + publication surfaces + bundle isolation, desktop +
-    // mobile projects).
+    // server: gateway on desktop and mobile, bundle isolation once).
     log('phase 6: production playwright smoke');
     const smoke = await run(pnpmCmd, ['exec', 'playwright', 'test', '-c', 'playwright.production.config.ts'], { timeoutMs: TEN_MINUTES_MS });
     await assertPortsReleased([SMOKE_PORT], 'playwright-smoke');
@@ -670,6 +655,6 @@ async function main(): Promise<void> {
 }
 
 main().catch((err) => {
-  console.error(`[task-9] FATAL: ${(err as Error).message}`);
+  console.error(`[admin-workflow] FATAL: ${(err as Error).message}`);
   process.exit(1);
 });

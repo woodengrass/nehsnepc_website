@@ -1,6 +1,6 @@
 import { expect, test, type APIRequestContext } from '@playwright/test';
 
-// Task 9: bundle isolation, asserted both directions on SERVED production JS.
+// Bundle isolation, asserted both directions on served production JS.
 //
 // - Public routes (/, /tutorial, /tutorial/category/basic, /tutorial/category/topic, /admin) load
 //   ZERO editor code: none of their served `/_next/static/**/*.js` chunks
