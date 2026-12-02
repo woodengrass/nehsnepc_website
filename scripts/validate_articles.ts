@@ -12,9 +12,9 @@
  *  (5) cross-surface parity (getAllArticles / sitemap / RSS / formatDate)
  *  (6) summary + exit 1 on errors
  *
- * Post-migration media rule (ADR-0004): an article cover or Figure src is
- * accepted iff it lives under `/images/generated/articles/<slug>/…` with an
- * image extension, backed by a versioned source under the mirrored
+ * An article cover or Figure src is accepted iff it lives under
+ * `/images/generated/articles/<slug>/…` with an image extension, backed by
+ * a versioned source under the mirrored
  * `assets/articles/<slug>/…` path (source existence IS required — sources are
  * tracked; generated-derivative existence is never required before
  * generation, since `prebuild` validates before generating). Any other

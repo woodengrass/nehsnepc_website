@@ -7,7 +7,7 @@
  *
  * Missing-manifest behavior matches the server (plain `<img>` fallback).
  *
- * Three-state fallback chain (ADR-0006):
+ * Three-state fallback chain:
  *   1. generated → responsive `<picture>` (srcset math below);
  *   2. managed path absent from a loaded manifest → versioned ORIGINAL
  *      (`assets/articles/<rel>` on the same branch, via

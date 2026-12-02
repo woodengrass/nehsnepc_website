@@ -6,7 +6,7 @@ Implementation source of truth is the code and config at `package.json`, `pnpm-l
 
 Server Components are the default; client components exist only around browser behavior. Before changing framework APIs, read the installed guide under `node_modules/next/dist/docs/`. Deployment is a normal Next application, not a pure static export.
 
-The release baseline is `pnpm check`, which runs ESLint, the production build and its TypeScript pass, and the offline content, admin, contact, and preview tests. The production contact check exercises the missing-key fallback against that build. GitHub Actions runs the same command on every pull request and push to `main` (see [ADR-0007](./adr/0007-ci-and-lint-on-every-pull-request.md)). There is no formatter or standalone typecheck. Live service checks and manual browser verification remain separate.
+The release baseline is `pnpm check`: lint, a type-checked production build, and all offline tests. GitHub Actions runs the same baseline on every pull request and push to `main`. A green build alone cannot verify editor sign-in guards, editing round-trips, or draft visibility. CI reports failures for review; no required status check is configured to block merges. Live service checks stay outside the default run, and visual, GPU, and real-device behavior still require [manual verification](./README.md#verification-baseline).
 
 Keystatic GitHub mode is fail-closed by design: preview disables the surface entirely, missing or short secrets answer redacted 503 naming names only, wrong repo answers mismatch, and non-canonical origins answer redacted 403 or safe redirect without reflecting the request host. The browser bundle reads `process.env` directly with no helper indirection so public values inline correctly. Keystatic code must never enter public bundles; the `test:admin` gate asserts that isolation.
 
@@ -28,7 +28,7 @@ CI and Vercel use the Node.js major declared in `package.json` (`engines.node`).
 
 Vercel is Git-triggered: every push to `main` rebuilds, and a failed build leaves the prior deployment serving. Publish intent takes effect only after a green build. `vercel.json` holds only permanent migration redirects; preserve them unless legacy URLs are intentionally retired. There is no Deploy Hook: rebuilds come from Git pushes only.
 
-Branch protection is a MANUAL GitHub-side switch (code side ready, switch not flipped by code): protect `main`, require the `Project checks` status and pull requests with zero required approvals for self-merge, squash as default with head auto-delete, and bypass list for designated admins for typo fixes only. Editors work on `preview/<github-username>` branches created through the editor dialog. Confirm live: direct push rejected for non-bypass accounts, self-merge works after CI passes, heads auto-delete, preview deployments appear, bypass still works for listed admins.
+GitHub currently reports `main` as unprotected. Planned setup in GitHub: protect `main`, require pull requests and the `Project checks` status, set zero required approvals so editors can squash self-merge, enable automatic head-branch deletion, and grant a bypass only to designated admins for direct typo fixes. Once configured, verify that non-bypass accounts cannot push directly, self-merge waits for the required check, heads auto-delete, preview deployments appear, and listed admins can still bypass protection.
 
 GitHub App creation is MANUAL and done once: create a GitHub App (or run the guided flow from `/keystatic`), register BOTH apex and www OAuth callback URLs under the fixed handler path, copy client ID, secret, and public App slug into local and Vercel env, and verify live login lists the articles collection. Record the result in evidence, never mark green without performing it.
 
@@ -39,8 +39,6 @@ Secret rotation: set new values in Vercel production env first, then local copie
 Onboarding is repository write access plus `/admin` training (preview branches, save-commits-to-branch, squash self-merge, draft defaults, public-draft disclosure). Offboarding is revoking write access; committed content remains in Git history by design.
 
 Recovery: revert the Keystatic commit or redeploy the prior green Vercel deployment. The `/admin` page shows no commit or deployment status by design; use GitHub and the Vercel dashboard.
-
-Public drafts are world-readable on GitHub by design. Never write non-public information into any article.
 
 ## Known Operational Gaps
 

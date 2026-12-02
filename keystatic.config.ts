@@ -26,10 +26,11 @@ const storage = isLocalAdmin ? ({ kind: 'local' } as const) : githubStorage(EXPE
 //   the filename holds the slug — matching the current `example`/`exposure_and_brightness` shape.
 // - Article image fields write versioned sources DIRECTLY under
 //   `assets/articles/<entry-slug>/` and serialize public paths under
-//   `/images/generated/articles/<entry-slug>/` (ADR-0004): the prebuild/dev
+//   `/images/generated/articles/<entry-slug>/`: the prebuild/dev
 //   generator emits the fallback at the serialized path plus width-suffixed
 //   AVIF/WebP derivatives, and public rendering derives srcsets from the
 //   measured-width manifest. Raw `public/images/articles/` is never used.
+//   See unifying-article-and-site-image-pipelines.adr.md for the split.
 // - Figure images use uuid-collision-safe `transformFilename` (honored inside the
 //   MDX editor); top-level `fields.image` (cover) forces `<fieldKey>.<ext>`
 //   (`cover.<ext>`), so no transform is set there. Model3D.poster stays a

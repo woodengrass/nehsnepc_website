@@ -1,13 +1,12 @@
 /**
- * Version-locked browser MDX pipeline for `/preview` (ADR-0006).
+ * Version-locked browser MDX pipeline for `/preview`.
  *
  * MUST stay identical to the production render in
  * `app/tutorial/[slug]/page.tsx`:
  *   remarkPlugins: [remarkGfm]
  *   rehypePlugins: [rehypeSlug, [rehypeAutolinkHeadings, { behavior: 'wrap' }]]
  *
- * The versions below are the exact installed pins (see ADR-0006); the
- * consistency spec fails on any drift between these constants,
+ * The consistency spec fails on any drift between these constants,
  * `package.json`, and the installed `node_modules` copies.
  */
 

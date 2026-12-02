@@ -3,7 +3,7 @@
 // Browser MDX compile + full article layout for `/preview`.
 // Layout mirrors `app/tutorial/[slug]/page.tsx` (same grid, type, cover,
 // prose, and license footer) so the preview looks like the article.
-// Deliberate gaps (ADR-0006): no JSON-LD/SEO, no adjacent-article nav, and
+// Deliberate gaps: no JSON-LD/SEO, no adjacent-article nav, and
 // frontmatter problems render as visible warnings instead of failing.
 import Link from 'next/link';
 import { useEffect, useState } from 'react';

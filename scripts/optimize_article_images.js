@@ -1,5 +1,5 @@
 /**
- * Article image pipeline (ADR-0004, editor-managed only).
+ * Article image pipeline (editor-managed only).
  *
  * Discovers versioned sources under `assets/articles/` (recursive), rejects
  * traversal/symlinks/unsupported types/over-budget files (fatal when an

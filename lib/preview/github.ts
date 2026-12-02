@@ -4,8 +4,7 @@
  * No `node:*` imports: this module runs in the `/preview` browser chunk.
  * Unauthenticated `api.github.com` contents API against
  * `woodengrass/nehsnepc_website` (public repo, public content — the preview
- * page is public-readable by design, see ADR-0006). Shows saved commits
- * only; unsaved Keystatic keystrokes are never visible here.
+ * page is public-readable by design). Only saved commits are visible here.
  */
 
 export const PREVIEW_REPO = 'woodengrass/nehsnepc_website';
@@ -16,7 +15,7 @@ export const PREVIEW_DEFAULT_BRANCH = 'main';
 export const PREVIEW_SOURCE_DIR = 'assets/articles';
 
 /**
- * Client-side download cap for unprocessed originals (ADR-0006).
+ * Client-side download cap for unprocessed originals.
  * Originals are render-pixels-only; the budget keeps a branch preview from
  * pulling arbitrarily large files over an unauthenticated connection.
  */
@@ -71,12 +70,11 @@ function contentsUrl(slug: string, ext: string, branch: string): string {
 }
 
 /**
- * Stall guard for every preview GitHub fetch (ADR-0006): a hung
- * `api.github.com` connection must surface the honest timeout state, never
- * hang the preview UI. Per-fetch budget; the MDX lookup aborts on the first
- * stall (the stall is connection-level, so retrying the sibling extension
- * would only add a second budget), while image legs fall through to the next
- * URL / honest placeholder.
+ * Every preview GitHub request needs a deadline; see
+ * lib/preview/github-requests-need-deadlines.adr.md.
+ * The MDX lookup aborts on the first stall because retrying the sibling
+ * extension would only add a second wait. Image requests fall through to
+ * the next URL or the placeholder.
  */
 export const PREVIEW_GITHUB_TIMEOUT_MS = 30_000;
 
@@ -197,7 +195,7 @@ function overBudget(response: Response): boolean {
 /**
  * Fetch the versioned ORIGINAL for a source-relative image path
  * (`assets/articles/<rel>`) on `branch` — the middle state of the preview
- * fallback chain (ADR-0006): the serialized managed path had no manifest
+ * fallback chain: the serialized managed path had no manifest
  * row, so its derivatives were never generated, but the committed original
  * is world-readable on the public repo.
  *
