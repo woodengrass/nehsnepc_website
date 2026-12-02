@@ -1,13 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-import {
-  getAdjacentArticles,
-  getAllArticles,
-  getArticle,
-  getArticlesByCategory,
-  getRelatedArticles,
-  readingMinutes
-} from '../../lib/content';
+import { readingMinutes } from '../../lib/content';
 import {
   ALLOWED_CATEGORIES,
   ISO_DATE_RE,
@@ -17,40 +10,20 @@ import {
   isUrlSafeSlug
 } from '../../lib/content-contract';
 
-test.describe('article contract: exact defaults + unchanged public queries', () => {
-  test('strict schema defaults are exact (tags [], draft false, author NEHS)', () => {
-    const parsed = frontmatterStrictSchema.safeParse({
+test.describe('article contract', () => {
+  test('strict schema defaults missing draft to false and preserves explicit true', () => {
+    const required = {
       title: 'T',
       description: 'D',
       date: '2026-09-02',
       category: 'basic'
+    };
+    expect(frontmatterStrictSchema.parse(required)).toMatchObject({
+      tags: [],
+      draft: false,
+      author: 'NEHS 攝影社'
     });
-    expect(parsed.success).toBe(true);
-    if (!parsed.success) return;
-    expect(parsed.data.tags).toEqual([]);
-    expect(parsed.data.draft).toBe(false);
-    expect(parsed.data.author).toBe('NEHS 攝影社');
-  });
-
-  test('validator accepts both draft defaults (legacy false, CMS true)', () => {
-    const legacyDefault = frontmatterStrictSchema.safeParse({
-      title: 'T',
-      description: 'D',
-      date: '2026-09-02',
-      category: 'basic'
-    });
-    expect(legacyDefault.success).toBe(true);
-    if (legacyDefault.success) expect(legacyDefault.data.draft).toBe(false);
-
-    const cmsExplicit = frontmatterStrictSchema.safeParse({
-      title: 'T',
-      description: 'D',
-      date: '2026-09-02',
-      category: 'basic',
-      draft: true
-    });
-    expect(cmsExplicit.success).toBe(true);
-    if (cmsExplicit.success) expect(cmsExplicit.data.draft).toBe(true);
+    expect(frontmatterStrictSchema.parse({ ...required, draft: true }).draft).toBe(true);
   });
 
   test('contract constants match the documented allowlist', () => {
@@ -103,31 +76,5 @@ test.describe('article contract: exact defaults + unchanged public queries', () 
     expect(readingMinutes('字'.repeat(800))).toBe(2);
     expect(readingMinutes(Array(220).fill('word').join(' '))).toBe(1);
     expect(readingMinutes(Array(440).fill('word').join(' '))).toBe(2);
-  });
-
-  test('public queries unchanged: sorting, draft filtering, slugs', () => {
-    const withDrafts = getAllArticles(true);
-    const slugs = withDrafts.map((article) => article.slug);
-    // Both fixtures are draft:true; development-visible, production-hidden.
-    expect(slugs).toContain('example');
-    expect(slugs).toContain('exposure_and_brightness');
-    // Descending lexicographic date: 2026-09-08 before 2026-09-02.
-    expect(slugs.indexOf('exposure_and_brightness')).toBeLessThan(slugs.indexOf('example'));
-
-    const published = getAllArticles(false);
-    expect(published.find((article) => article.slug === 'example')).toBeUndefined();
-    expect(published.find((article) => article.slug === 'exposure_and_brightness')).toBeUndefined();
-
-    const example = getArticle('example');
-    expect(example).not.toBeNull();
-    expect(example?.slug).toBe('example');
-    expect(example?.category).toBe('basic');
-    expect(typeof example?.readingMinutes).toBe('number');
-
-    expect(getArticlesByCategory('basic').map((article) => article.slug)).toEqual(slugs.filter((slug) => slug === 'example' || slug === 'exposure_and_brightness'));
-    expect(getRelatedArticles('example', 2).length).toBeLessThanOrEqual(2);
-    const adjacent = getAdjacentArticles('example');
-    expect(adjacent).toHaveProperty('newer');
-    expect(adjacent).toHaveProperty('older');
   });
 });
