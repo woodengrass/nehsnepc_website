@@ -248,6 +248,7 @@ export default function ShootRequestForm({
               <div hidden><input type="checkbox" name="botcheck" checked={botcheck} tabIndex={-1} onChange={(event) => setBotcheck(event.target.checked)} /></div>
               <fieldset className="min-w-0 space-y-3">
                 <legend className="sr-only">人機驗證</legend>
+                {/* eslint-disable-next-line react-hooks/refs -- The slot receives event callbacks; they read refs only when invoked by the captcha. */}
                 {typeof captchaSlot === 'function' ? captchaSlot(controls) : captchaSlot ?? <ShootRequestCaptcha
                   key={resetKey} {...controls} captchaRef={captchaRef} onRetry={resetCaptcha}
                   onChallengeOpenChange={(open) => {

@@ -1,5 +1,5 @@
 /**
- * Server-only manifest reader for editor-managed article images (ADR-0004).
+ * Server-only manifest reader for editor-managed article images.
  *
  * `scripts/optimize_article_images.js` mirrors versioned sources
  * (`assets/articles/<rel>`) to generated outputs

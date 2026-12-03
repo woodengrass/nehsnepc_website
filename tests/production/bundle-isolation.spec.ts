@@ -1,6 +1,6 @@
 import { expect, test, type APIRequestContext } from '@playwright/test';
 
-// Task 9: bundle isolation, asserted both directions on SERVED production JS.
+// Bundle isolation, asserted both directions on served production JS.
 //
 // - Public routes (/, /tutorial, /tutorial/category/basic, /tutorial/category/topic, /admin) load
 //   ZERO editor code: none of their served `/_next/static/**/*.js` chunks
@@ -63,13 +63,11 @@ test.describe('bundle isolation (served production JS)', () => {
     const html = await pageRes.text();
     const chunks = chunkUrls(html);
     expect(chunks.length).toBeGreaterThan(0);
-    let hits = 0;
+    const chunksWithCommitMutation = [];
     for (const chunkUrl of chunks) {
       const js = await servedJs(request, chunkUrl);
-      if (EDITOR_MARKERS.some((marker) => marker.test(js))) hits += 1;
+      if (/\bcreateCommitOnBranch\s*\(input:/.test(js)) chunksWithCommitMutation.push(chunkUrl);
     }
-    // HTML shell itself names the route; chunks carry the editor runtime.
-    const htmlHit = EDITOR_MARKERS.some((marker) => marker.test(html));
-    expect(hits > 0 || htmlHit, '/keystatic must contain editor code somewhere').toBe(true);
+    expect(chunksWithCommitMutation.length, '/keystatic JS must contain the editor save mutation').toBeGreaterThan(0);
   });
 });

@@ -5,9 +5,7 @@ import PreviewLoader from './PreviewLoader';
 
 // Pure client route: the MDX compiler + GitHub fetch pipeline lives only in
 // this route chunk (PreviewLoader → next/dynamic ssr:false → PreviewClient →
-// PreviewRenderer). No public route may import ./PreviewClient,
-// ./PreviewRenderer, ./PreviewLoader, or lib/preview/* — the consistency
-// spec asserts that isolation.
+// PreviewRenderer). ESLint keeps preview imports out of public routes.
 
 export const metadata: Metadata = {
   title: '文章預覽',

@@ -113,6 +113,7 @@ export default function Model3D({
           />
         ) : null}
         {poster && !modelLoaded ? (
+          // eslint-disable-next-line @next/next/no-img-element -- The optional poster fills the viewer's existing aspect-ratio frame.
           <img
             className={`
               absolute

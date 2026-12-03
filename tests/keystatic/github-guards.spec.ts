@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { expect, test } from '@playwright/test';
 
@@ -43,8 +44,8 @@ const FULL_ENV = {
 
 const apiRequest = (url: string, init?: RequestInit) => new Request(url, init);
 
-test.describe('task 6: github-mode guards (static, no live github)', () => {
-  test('todo 1 semantics kept: local only on dev+flag, lengths incl 31-char fail', () => {
+test.describe('github-mode guards (static, no live github)', () => {
+  test('local mode requires development with the flag and secrets need sufficient length', () => {
     expect(isLocalMode({ NODE_ENV: 'development', NEXT_PUBLIC_KEYSTATIC_LOCAL_MODE: '1' } as NodeJS.ProcessEnv)).toBe(true);
     expect(isLocalMode({ NODE_ENV: 'development' } as NodeJS.ProcessEnv)).toBe(false);
     expect(isLocalMode({ NODE_ENV: 'production', NEXT_PUBLIC_KEYSTATIC_LOCAL_MODE: '1' } as NodeJS.ProcessEnv)).toBe(false);
@@ -321,23 +322,21 @@ test.describe('task 6: github-mode guards (static, no live github)', () => {
 
     // Runtime: evaluate the ACTUAL exported config in fresh processes (the
     // module reads env once at import, so each shape needs its own process).
-    const probeDir = 'C:/Users/maste/AppData/Local/Temp/opencode/keystatic-pin-probe';
-    mkdirSync(probeDir, { recursive: true });
+    const probeDir = mkdtempSync(path.join(tmpdir(), 'keystatic-pin-probe-'));
     const probe = path.join(probeDir, 'probe.mts');
-    writeFileSync(
-      probe,
-      `import { pathToFileURL } from 'node:url';\nconst mod = await import(pathToFileURL(${JSON.stringify(path.join(ROOT, 'keystatic.config.ts'))}).href);\nprocess.stdout.write(JSON.stringify((mod.default as unknown as { storage: unknown }).storage));\n`
-    );
     try {
+      writeFileSync(
+        probe,
+        `import { pathToFileURL } from 'node:url';\nconst mod = await import(pathToFileURL(${JSON.stringify(path.join(ROOT, 'keystatic.config.ts'))}).href);\nprocess.stdout.write(JSON.stringify((mod.default as unknown as { storage: unknown }).storage));\n`
+      );
       const run = (env: NodeJS.ProcessEnv): unknown =>
         JSON.parse(
-          execFileSync(`npx tsx ${JSON.stringify(probe)}`, {
+          execFileSync(process.execPath, [path.join(ROOT, 'node_modules', 'tsx', 'dist', 'cli.mjs'), probe], {
             cwd: ROOT,
             env,
-            shell: true,
             timeout: 120_000,
             encoding: 'utf8'
-          }) as unknown as string
+          })
         );
       // Production-like browser bundle: server-only repo vars ABSENT.
       const prodEnv = { ...process.env, NODE_ENV: 'production' } as Record<string, string | undefined>;
@@ -355,7 +354,7 @@ test.describe('task 6: github-mode guards (static, no live github)', () => {
         kind: 'local'
       });
     } finally {
-      rmSync(probe, { force: true });
+      rmSync(probeDir, { recursive: true, force: true });
     }
   });
 

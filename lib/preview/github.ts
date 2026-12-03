@@ -4,9 +4,13 @@
  * No `node:*` imports: this module runs in the `/preview` browser chunk.
  * Unauthenticated `api.github.com` contents API against
  * `woodengrass/nehsnepc_website` (public repo, public content — the preview
- * page is public-readable by design, see ADR-0006). Shows saved commits
- * only; unsaved Keystatic keystrokes are never visible here.
+ * page is public-readable by design). Only saved commits are visible here.
  */
+
+import { fetchWithTimeout, PreviewFetchError, PREVIEW_REQUEST_TIMEOUT_MS } from './request';
+
+export { PreviewFetchError, type PreviewFetchErrorKind } from './request';
+export const PREVIEW_GITHUB_TIMEOUT_MS = PREVIEW_REQUEST_TIMEOUT_MS;
 
 export const PREVIEW_REPO = 'woodengrass/nehsnepc_website';
 
@@ -16,7 +20,7 @@ export const PREVIEW_DEFAULT_BRANCH = 'main';
 export const PREVIEW_SOURCE_DIR = 'assets/articles';
 
 /**
- * Client-side download cap for unprocessed originals (ADR-0006).
+ * Client-side download cap for unprocessed originals.
  * Originals are render-pixels-only; the budget keeps a branch preview from
  * pulling arbitrarily large files over an unauthenticated connection.
  */
@@ -44,25 +48,6 @@ export function isSafeOriginalRel(rel: string): boolean {
   return true;
 }
 
-export type PreviewFetchErrorKind =
-  | 'invalid-slug'
-  | 'invalid-branch'
-  | 'not-found'
-  | 'rate-limited'
-  | 'forbidden'
-  | 'timeout'
-  | 'network';
-
-export class PreviewFetchError extends Error {
-  readonly kind: PreviewFetchErrorKind;
-
-  constructor(kind: PreviewFetchErrorKind, message: string) {
-    super(message);
-    this.name = 'PreviewFetchError';
-    this.kind = kind;
-  }
-}
-
 function contentsUrl(slug: string, ext: string, branch: string): string {
   return (
     `https://api.github.com/repos/${PREVIEW_REPO}/contents/` +
@@ -70,54 +55,14 @@ function contentsUrl(slug: string, ext: string, branch: string): string {
   );
 }
 
-/**
- * Stall guard for every preview GitHub fetch (ADR-0006): a hung
- * `api.github.com` connection must surface the honest timeout state, never
- * hang the preview UI. Per-fetch budget; the MDX lookup aborts on the first
- * stall (the stall is connection-level, so retrying the sibling extension
- * would only add a second budget), while image legs fall through to the next
- * URL / honest placeholder.
- */
-export const PREVIEW_GITHUB_TIMEOUT_MS = 30_000;
-
-async function fetchWithTimeout(
-  url: string,
-  headers: Record<string, string>,
-  timeoutMs: number = PREVIEW_GITHUB_TIMEOUT_MS
-): Promise<Response> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    return await fetch(url, { headers, signal: controller.signal });
-  } catch {
-    if (controller.signal.aborted) {
-      throw new PreviewFetchError(
-        'timeout',
-        '讀取逾時（30 秒內無回應），可能是連線停滯，請檢查連線後再試一次。'
-      );
-    }
-    throw new PreviewFetchError('network', '網路連線失敗，請檢查連線後再試一次。');
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-async function tryFetch(url: string, timeoutMs: number = PREVIEW_GITHUB_TIMEOUT_MS): Promise<Response> {
-  return fetchWithTimeout(url, { Accept: 'application/vnd.github.raw' }, timeoutMs);
-}
-
 function rateLimited(response: Response): boolean {
-  if (response.status !== 403) return false;
-  const remaining = response.headers.get('x-ratelimit-remaining');
-  if (remaining === '0') return true;
-  // Unauthenticated abuse secondary limits sometimes surface as 403/429
-  // without the header; treat a JSON rate-limit message as authoritative.
-  return false;
+  return response.status === 403 && response.headers.get('x-ratelimit-remaining') === '0';
 }
 
 /**
  * Fetch committed MDX source for `slug` on `branch`.
  * Tries `.mdx` then `.md` (production `getArticle` accepts both).
+ * A stall aborts the lookup; retrying the sibling extension would add a second wait.
  * Throws `PreviewFetchError` with a Traditional-Chinese message.
  */
 export async function fetchCommittedMdx(
@@ -136,26 +81,27 @@ export async function fetchCommittedMdx(
   }
   let sawRateLimit = false;
   for (const ext of ['mdx', 'md'] as const) {
-    const response = await tryFetch(contentsUrl(slug, ext, branch), timeoutMs);
-    if (response.ok) {
-      return { raw: await response.text(), ext };
+    const { status, body } = await fetchWithTimeout<string | boolean>(
+      contentsUrl(slug, ext, branch),
+      { headers: { Accept: 'application/vnd.github.raw' } },
+      (response) => response.ok ? response.text() : isRateLimitResponse(response),
+      timeoutMs
+    );
+    if (typeof body === 'string') {
+      return { raw: body, ext };
     }
-    if (response.status === 404) continue;
-    if (await isRateLimitBody(response)) {
+    if (status === 404) continue;
+    if (body === true) {
       sawRateLimit = true;
       break;
     }
-    if (rateLimited(response)) {
-      sawRateLimit = true;
-      break;
-    }
-    if (response.status === 403) {
+    if (status === 403) {
       throw new PreviewFetchError('forbidden', 'GitHub 拒絕了這次讀取（403），請稍後再試。');
     }
-    if (response.status >= 500) {
-      throw new PreviewFetchError('network', `GitHub 伺服器錯誤（${response.status}），請稍後再試。`);
+    if (status >= 500) {
+      throw new PreviewFetchError('network', `GitHub 伺服器錯誤（${status}），請稍後再試。`);
     }
-    throw new PreviewFetchError('network', `讀取失敗（HTTP ${response.status}），請稍後再試。`);
+    throw new PreviewFetchError('network', `讀取失敗（HTTP ${status}），請稍後再試。`);
   }
   if (sawRateLimit) {
     throw new PreviewFetchError(
@@ -169,14 +115,9 @@ export async function fetchCommittedMdx(
   );
 }
 
-async function isRateLimitBody(response: Response): Promise<boolean> {
-  try {
-    const clone = response.clone();
-    const text = await clone.text();
-    return /rate limit|abuse/i.test(text);
-  } catch {
-    return false;
-  }
+async function isRateLimitResponse(response: Response): Promise<boolean> {
+  return rateLimited(response) ||
+    (response.status !== 404 && /rate limit|abuse/i.test(await response.text()));
 }
 
 function originalContentsUrl(rel: string, branch: string): string {
@@ -208,7 +149,7 @@ function overBudget(response: Response): boolean {
 /**
  * Fetch the versioned ORIGINAL for a source-relative image path
  * (`assets/articles/<rel>`) on `branch` — the middle state of the preview
- * fallback chain (ADR-0006): the serialized managed path had no manifest
+ * fallback chain: the serialized managed path had no manifest
  * row, so its derivatives were never generated, but the committed original
  * is world-readable on the public repo.
  *
@@ -237,45 +178,34 @@ export async function fetchCommittedImageOriginal(
   let sawForbidden = false;
   let sawOversize = false;
   for (const url of urls) {
-    let response: Response;
+    let result: { status: number; body: Blob | boolean | null };
     try {
-      response = await fetchWithTimeout(
+      result = await fetchWithTimeout(
         url,
-        url.includes('api.github.com') ? { Accept: 'application/vnd.github.raw' } : {},
+        { headers: url.includes('api.github.com') ? { Accept: 'application/vnd.github.raw' } : {} },
+        async (response) => {
+          if (!response.ok) return isRateLimitResponse(response);
+          return overBudget(response) ? null : response.blob();
+        },
         timeoutMs
       );
     } catch {
-      // Stalled/offline leg (timeout is connection-level, but the sibling
-      // URL is a different host and may still answer): try the next URL
-      // before giving up.
+      // The other host may still answer after a connection or body failure.
       continue;
     }
-    if (response.ok) {
-      if (overBudget(response)) {
+    const { status, body } = result;
+    if (body === null || body instanceof Blob) {
+      if (body === null || body.size > PREVIEW_ORIGINAL_BUDGET_BYTES) {
         sawOversize = true;
         continue;
       }
-      const blob = await response.blob();
-      if (blob.size > PREVIEW_ORIGINAL_BUDGET_BYTES) {
-        sawOversize = true;
-        continue;
-      }
-      return { objectUrl: URL.createObjectURL(blob), byteSize: blob.size };
+      return { objectUrl: URL.createObjectURL(body), byteSize: body.size };
     }
-    if (response.status === 404) continue;
-    if (await isRateLimitBody(response)) {
+    if (body) {
       sawRateLimit = true;
       break;
     }
-    if (rateLimited(response)) {
-      sawRateLimit = true;
-      break;
-    }
-    if (response.status === 403) {
-      sawForbidden = true;
-      continue;
-    }
-    if (response.status >= 500) continue;
+    if (status === 403) sawForbidden = true;
   }
   if (sawRateLimit) {
     throw new PreviewFetchError(

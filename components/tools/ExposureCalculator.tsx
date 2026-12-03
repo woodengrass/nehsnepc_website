@@ -80,16 +80,17 @@ interface CommitFieldProps
 
 /**
  * Free-text field with local draft state. Typing never writes to parent state;
- * the parent commits on Enter or blur. Invalid commits are ignored by the
- * caller, so the field falls back to the formatted `value` prop.
+ * Enter or blur commits only an edited draft. The formatted `value` can
+ * round the underlying setting, so it must not be committed as input.
  */
 function CommitField({ value, onCommit, onKeyDown, fitContent = false, style, ...rest }: CommitFieldProps) {
   const [draft, setDraft] = useState<string | null>(null);
   const shown = draft ?? value;
 
-  const commit = (raw: string) => {
+  const commit = () => {
+    if (draft === null) return;
     setDraft(null);
-    onCommit(raw);
+    onCommit(draft);
   };
 
   return (
@@ -98,11 +99,11 @@ function CommitField({ value, onCommit, onKeyDown, fitContent = false, style, ..
       style={fitContent ? { ...style, width: `${Math.max(shown.length, 2) + 0.5}ch` } : style}
       value={shown}
       onChange={(event) => setDraft(event.target.value)}
-      onBlur={(event) => commit(event.target.value)}
+      onBlur={commit}
       onKeyDown={(event) => {
         if (event.key === 'Enter') {
           event.preventDefault();
-          commit((event.target as HTMLInputElement).value);
+          commit();
         }
         onKeyDown?.(event);
       }}

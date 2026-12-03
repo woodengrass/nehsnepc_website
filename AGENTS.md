@@ -2,7 +2,7 @@
 
 <!-- BEGIN:nextjs-agent-rules -->
 
-# This is NOT the Next.js you know
+## This is NOT the Next.js you know
 
 This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` (resolved from this file's directory; in monorepos the `next` package may not be visible from the repo root) before writing any code. Heed deprecation notices.
 
@@ -159,17 +159,29 @@ The goal is to minimize unnecessary complexity.
 
 ## Commands
 
-- `npm run dev` — Next.js dev server (Turbopack) via `scripts/dev_with_article_images.mjs`, which generates and watches article image derivatives
-- `npm run build` — production Next.js build and TypeScript validation
-- `npm run start` — serve production build
-- `npm run images:build` — regenerate AVIF/WebP variants into `public/images/generated/` (requires `sharp`, sources in `assets/sources/` and `assets/satellites/`)
-- `npm run models:build` — transform GLB models from `assets/models/*.glb` to `public/models/opt/*.glb` (deduplication, pruning, resampling, and WebP textures via glTF Transform; inspect `scripts/optimize_models.js` before claiming Draco geometry compression)
+- `pnpm dev` — Next.js dev server (Turbopack) via `scripts/dev_with_article_images.mjs`, which generates and watches article image derivatives
+- `pnpm admin:dev` — run the dev server with Keystatic local editing on `127.0.0.1`
+- `pnpm build` — validate articles, generate their images, then run the production Next.js build with TypeScript validation
+- `pnpm lint` — run ESLint with the Next.js Core Web Vitals and TypeScript presets
+- `pnpm check` — run all offline checks; install Chromium first with `pnpm exec playwright install chromium`
+- `gh pr checks <n> --watch` — wait for pull request checks on GitHub
+- `pnpm start` — serve production build
+- `pnpm content:validate` — validate repository articles against the content contract
+- `pnpm images:build` — regenerate AVIF/WebP site variants into `public/images/generated/` and regenerate article derivatives
+- `pnpm images:articles` — regenerate only the article image derivatives and manifest
+- `pnpm models:build` — transform GLB models from `assets/models/*.glb` to `public/models/opt/*.glb` (deduplication, pruning, resampling, and WebP textures via glTF Transform; inspect `scripts/optimize_models.js` before claiming Draco geometry compression)
+- `pnpm test:content` — validate articles and run the content contract, article query, and image-generation tests.
+- `pnpm test:admin` — run the serverless guards (`test:admin:guards`), loopback editor tests (`test:admin:local`), and draft/published production workflow.
+- `pnpm test:contact` — run unit (`test:contact:unit`), configured browser (`test:contact:browser`), and missing-key browser (`test:contact:no-key`) checks in order.
+- `pnpm test:contact:production` — check contact behavior against a production build made with the intended contact key (blank for the fallback); `CONTACT_UNCONFIGURED=1` only selects which tests run.
+- `pnpm test:preview` — run preview unit, consistency, and offline browser checks, including the exposure calculator.
+- `pnpm test:preview:live` — run the opt-in preview browser check against GitHub.
 
-No lint, typecheck, test, or formatter is configured beyond `next build`'s TS check.
+ESLint runs separately from `next build`. No standalone typecheck or formatter is configured; `next build` includes TypeScript validation.
 
 ## Architecture
 
-Next.js 16.3.8 (App Router, TypeScript, build-time prerendering where possible). The current application is on `main`. `next.config.ts` does not set `output: 'export'`, so do not describe it as a pure static export.
+Next.js 16 (App Router, TypeScript, build-time prerendering where possible). `next.config.ts` does not set `output: 'export'`, so do not describe it as a pure static export.
 
 Per-page and per-module implementation details live in `docs/` — see `docs/README.md` for the ownership map. Do not duplicate them here; document current behavior in the owning document instead:
 

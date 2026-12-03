@@ -3,13 +3,11 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 
 import { MDXRemote } from 'next-mdx-remote/rsc';
-import rehypeAutolinkHeadings from 'rehype-autolink-headings';
-import rehypeSlug from 'rehype-slug';
-import remarkGfm from 'remark-gfm';
 
 import { mdxComponents } from '@/components/mdx';
 import ReadingProgress from '@/components/articles/ReadingProgress';
 import TutorialCover from '@/components/articles/TutorialCover';
+import { articleMdxOptions } from '@/lib/article-mdx-options';
 import { getAdjacentArticles, getAllArticles, getArticle, getCategory } from '@/lib/content';
 import { formatDate } from '@/lib/format';
 import { BASE_OPEN_GRAPH, DEFAULT_OG_IMAGE, JsonLd, articleJsonLd, breadcrumbJsonLd } from '@/lib/seo';
@@ -314,12 +312,7 @@ export default async function ArticlePage({ params }: { params: Promise<{ slug: 
         <MDXRemote
           source={article.content}
           components={mdxComponents}
-          options={{
-            mdxOptions: {
-              remarkPlugins: [remarkGfm],
-              rehypePlugins: [rehypeSlug, [rehypeAutolinkHeadings, { behavior: 'wrap' }]]
-            }
-          }}
+          options={{ mdxOptions: articleMdxOptions }}
         />
       </div>
 

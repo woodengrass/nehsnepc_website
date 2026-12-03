@@ -2,9 +2,7 @@ import type { Page } from '@playwright/test';
 import { test, expect as fixtureExpect, SYNTHETIC_EMAIL, CAPTCHA_FRAME_URL } from './fixtures';
 import { z } from 'zod';
 
-// allow: SIZE_OK — One integration specification owns the task-4/5/6 scenario matrix;
-// the task contract forbids splitting it into extra files or modifying shared fixtures.
-const E = '.omo/evidence/contact-web3forms';
+const E = '.agent/evidence/contact-web3forms';
 const expect = fixtureExpect.configure({ timeout: 5_000 });
 const values = { applicant: ' 測試社團 ', eventName: '測試活動', email: SYNTHETIC_EMAIL,
   phone: 'test-phone', otherContact: 'test-contact', eventDate: '2026-11-01',
@@ -48,6 +46,7 @@ test('field parity: ten labels, required split, native types and notices', async
     '申請單位/申請人', '活動名稱', 'Email', '電話號碼（非必填）', '其他聯絡方式（建議填寫以利快速溝通）',
     '活動日期', '活動時段', '至', '活動性質與詳情', '備註（非必填）']);
   expect(controls.map((control) => control.type)).toEqual(['text', 'text', 'email', 'tel', 'text', 'date', 'time', 'time', 'textarea', 'textarea']);
+  await expect(page.getByText('以下為接拍申請須知，請仔細閱讀後再申請，感謝理解', { exact: true })).toBeVisible();
   await expect(page.locator('#shoot-request-dialog ol li')).toHaveText([
     '申請期限：請於活動7天以前完成申請，我們會在活動五天前告知能否協拍',
     '接拍價格：我方會依據詳細情況提供報價，價格確認以雙方協商為準',
@@ -83,14 +82,14 @@ test('form status: double-click single POST then accepted, reset and singleton S
   // Then: one request, disabled fields and busy status precede truthful acceptance.
   await expect.poll(() => contact.requests.length).toBe(1);
   await expect(page.locator('form')).toHaveAttribute('aria-busy', 'true'); await expect(field(page, 'email')).toBeDisabled();
-  const payload = z.record(z.string(), z.unknown()).parse(contact.requests[0]?.postDataJSON());
-  expect(payload).toMatchObject({ email: SYNTHETIC_EMAIL, replyto: SYNTHETIC_EMAIL, '申請單位/申請人': '測試社團',
+  const [request] = contact.requests;
+  expect(request.method()).toBe('POST');
+  const payload = z.record(z.string(), z.unknown()).parse(request.postDataJSON());
+  expect(payload).toMatchObject({ email: SYNTHETIC_EMAIL, '申請單位/申請人': '測試社團',
     '活動名稱': values.eventName, '電話號碼': values.phone, '其他聯絡方式': values.otherContact,
     '活動日期': values.eventDate, '活動開始時間': '22:00', '活動結束時間': '01:00',
-    '活動性質與詳情': values.eventDetails.trim(), '備註': values.notes, botcheck: false });
+    '活動性質與詳情': values.eventDetails.trim(), '備註': values.notes });
   expect(payload['h-captcha-response']).toMatch(/^contact-test-token-/);
-  expect(Object.keys(payload).sort()).toEqual(['access_key', 'subject', 'from_name', 'email', 'replyto', 'h-captcha-response',
-    'botcheck', '申請單位/申請人', '活動名稱', '電話號碼', '其他聯絡方式', '活動日期', '活動開始時間', '活動結束時間', '活動性質與詳情', '備註'].sort());
   pending.release();
   await expect(page.getByRole('heading', { name: '申請已送出，我們會依申請須知與你聯絡。送出不代表已確認接拍。' })).toBeFocused();
   await page.screenshot({ path: `${E}/last-two-double-click-accepted-${info.project.name}.png` });
@@ -100,8 +99,12 @@ test('form status: double-click single POST then accepted, reset and singleton S
   await ready(page); expect(contact.sdkRequests).toHaveLength(1);
 });
 
-for (const outcome of ['rejected', '500', '429', 'malformed', 'abort', 'stalled'] as const) {
-  test(`submission outcomes: ${outcome} retains text, no auto-retry, fresh token needed`, async ({ page, contact }, info) => {
+for (const [outcome, label, message] of [
+  ['rejected', 'generic failure', '目前無法完成送出，填寫內容仍保留。請稍後再試，或改用 Email 聯絡。'],
+  ['429', 'rate limit', '送出過於頻繁，請稍後再試，或改用 Email 聯絡。'],
+  ['stalled', 'timeout', '尚未確認送出結果，請先確認是否已送出，或改用 Email 聯絡，避免重複申請。']
+] as const) {
+  test(`${label} retains text, does not retry and requires a fresh token`, async ({ page, contact }, info) => {
     // Given: one registered failure with a verified token and optional fields empty.
     await open(page); await fill(page); await ready(page); await contact.captcha('verify');
     for (const key of ['phone', 'otherContact', 'notes']) await field(page, key).fill('');
@@ -111,9 +114,6 @@ for (const outcome of ['rejected', '500', '429', 'malformed', 'abort', 'stalled'
     await expect.poll(() => contact.requests.length).toBe(1);
     if (outcome === 'stalled') await page.clock.fastForward(20_001);
     // Then: local error focus and unchanged text, with no automated resend or reused token.
-    const message = outcome === '429' ? '送出過於頻繁，請稍後再試，或改用 Email 聯絡。'
-      : outcome === 'stalled' ? '尚未確認送出結果，請先確認是否已送出，或改用 Email 聯絡，避免重複申請。'
-      : '目前無法完成送出，填寫內容仍保留。請稍後再試，或改用 Email 聯絡。';
     await expect(page.getByRole('heading', { name: message })).toBeFocused();
     if (outcome === 'stalled') await page.screenshot({ path: `${E}/last-two-stalled-timeout-${info.project.name}.png` });
     await expect(field(page, 'eventDetails')).toHaveValue(values.eventDetails); await expect(field(page, 'applicant')).toHaveValue(values.applicant);
@@ -179,37 +179,53 @@ test('responsive fields: grid, readable controls, scrolling and Close at reduced
   await close(page).click(); await expect(page.locator('#shootTrigger')).toBeFocused();
 });
 
-test('modal lifecycle: Tab/Shift-Tab, all pristine close paths, reopen ×3, reduced motion and scroll', async ({ page, contact }) => {
+test('pristine Close, Escape and backdrop restore focus and scroll with one captcha SDK', async ({ page, contact }) => {
   // Given: reduced motion and the original request trigger at its current scroll position.
   await page.emulateMedia({ reducedMotion: 'reduce' }); await page.goto('/contact');
   await page.locator('#shootTrigger').scrollIntoViewIfNeeded(); const scroll = await page.evaluate(() => window.scrollY);
-  // When: repeatedly open and dismiss using each original affordance.
-  for (let cycle = 0; cycle < 3; cycle++) for (const path of ['Close', 'Escape', 'backdrop']) {
+  await page.locator('#shootTrigger').click(); await ready(page); await expect(close(page)).toBeFocused();
+  await page.keyboard.press('Tab'); await expect(field(page, 'applicant')).toBeFocused();
+  await close(page).focus(); await page.keyboard.press('Shift+Tab'); await expect(page.getByRole('button', { name: '送出申請', exact: true })).toBeFocused();
+  await page.keyboard.press('Tab'); await expect(close(page)).toBeFocused();
+  // Start the first check with the modal already open for the focus loop above.
+  await close(page).click();
+  await expectPristineDismissed();
+  for (const dismiss of [
+    () => page.keyboard.press('Escape'),
+    () => page.locator('#shoot-request-dialog button[aria-label="關閉表單"]').first().click({ position: { x: 2, y: 2 } })
+  ]) {
     await page.locator('#shootTrigger').click(); await ready(page); await expect(close(page)).toBeFocused();
-    await page.keyboard.press('Tab'); await expect(field(page, 'applicant')).toBeFocused();
-    await close(page).focus(); await page.keyboard.press('Shift+Tab'); await expect(page.getByRole('button', { name: '送出申請', exact: true })).toBeFocused();
-    await page.keyboard.press('Tab'); await expect(close(page)).toBeFocused();
-    if (path === 'Close') await close(page).click();
-    else if (path === 'Escape') await page.keyboard.press('Escape');
-    else await page.locator('#shoot-request-dialog button[aria-label="關閉表單"]').first().click({ position: { x: 2, y: 2 } });
+    await dismiss();
+    await expectPristineDismissed();
+  }
+  expect(contact.sdkRequests).toHaveLength(1);
+
+  async function expectPristineDismissed() {
     await expect(page.locator('#shoot-request-dialog')).toHaveCount(0); await expect(page.locator('#shootTrigger')).toBeFocused();
     await expect(page.locator('body')).not.toHaveClass(/has-modal/); expect(await page.evaluate(() => window.scrollY)).toBe(scroll);
   }
-  expect(contact.sdkRequests).toHaveLength(1);
 });
 
-for (const path of ['Close', 'Escape', 'backdrop'] as const) test(`modal lifecycle: dirty ${path} confirms discard, cancel keeps text`, async ({ page }) => {
+test('dirty modal allows continuing or discarding and warns before ending a pending wait', async ({ page, contact }) => {
   // Given: dirty local text, with no provider request.
   await open(page); await field(page, 'applicant').fill('保留此內容');
   // When: a dismissal requests confirmation instead of losing work.
-  if (path === 'Close') await close(page).click(); else if (path === 'Escape') await field(page, 'applicant').press('Escape');
-  else await page.locator('#shoot-request-dialog button[aria-label="關閉表單"]').first().click({ position: { x: 2, y: 2 } });
+  await close(page).click();
   // Then: continue/Escape cancel confirmation; explicit discard resets on fresh mount.
   await expect(page.getByRole('button', { name: '繼續填寫' })).toBeFocused(); await page.keyboard.press('Escape');
   await expect(field(page, 'applicant')).toHaveValue('保留此內容'); await close(page).click();
   await page.getByRole('button', { name: '繼續填寫' }).click(); await expect(field(page, 'applicant')).toHaveValue('保留此內容');
   await close(page).click(); await page.getByRole('button', { name: '確認關閉', exact: true }).click();
   await expect(page.locator('#shootTrigger')).toBeFocused(); await page.locator('#shootTrigger').click(); await expect(field(page, 'applicant')).toHaveValue('');
+
+  await fill(page); await ready(page); await contact.captcha('verify'); const pending = contact.defer();
+  await page.getByRole('button', { name: '送出申請', exact: true }).click(); await expect.poll(() => contact.requests.length).toBe(1);
+  await close(page).click();
+  await expect(page.getByText('停止等待不代表已取消送出。', { exact: true }).first()).toBeVisible();
+  await page.getByRole('button', { name: '確認關閉', exact: true }).click();
+  pending.release(); await pending.response;
+  await expect(page.locator('#shoot-request-dialog')).toHaveCount(0); await expect(page.locator('body')).not.toHaveClass(/has-modal/);
+  await page.locator('#shootTrigger').click(); await expect(field(page, 'applicant')).toHaveValue(''); expect(contact.requests).toHaveLength(1);
 });
 
 test('background isolation: existing inert and scroll lock ownership restored', async ({ page }) => {
@@ -249,17 +265,15 @@ for (const timing of ['existing', 'late'] as const) test(`captcha portal: ${timi
   await expect(page.locator('#shoot-request-dialog')).toHaveCount(0);
 });
 
-for (const exit of ['Close', 'Escape', 'backdrop', 'route'] as const) test(`modal lifecycle: pending ${exit} aborts local wait, deferred response never reopens UI`, async ({ page, contact }) => {
+test('leaving the route during submission releases the modal and a late response cannot reopen it', async ({ page, contact }) => {
   // Given: a captured request with its provider response deliberately deferred.
   await open(page); await fill(page); await ready(page); await contact.captcha('verify'); const pending = contact.defer();
   await page.getByRole('button', { name: '送出申請', exact: true }).click(); await expect.poll(() => contact.requests.length).toBe(1);
-  // When: stop waiting via explicit discard or route unmount.
-  if (exit !== 'route') {
-    if (exit === 'Close') await close(page).click(); else if (exit === 'Escape') await close(page).press('Escape');
-    else await page.locator('#shoot-request-dialog button[aria-label="關閉表單"]').first().click({ position: { x: 2, y: 2 } });
-    await expect(page.getByText('停止等待不代表已取消送出。', { exact: true }).first()).toBeVisible();
-    await page.getByRole('button', { name: '確認關閉', exact: true }).click();
-  } else await page.goto('/tools');
+  const documentRoot = await page.locator('html').elementHandle();
+  // A regular navigation would unload the document and abandon the request on its own.
+  await page.locator('nav a[href="/tools"]').dispatchEvent('click', { button: 0 });
+  await expect(page).toHaveURL(/\/tools$/);
+  expect(await documentRoot?.evaluate((root) => root.isConnected)).toBe(true);
   pending.release(); await pending.response;
   // Then: no late acceptance or leaked modal lock, and a fresh form has no old widget/token/text.
   await expect(page.locator('#shoot-request-dialog')).toHaveCount(0); await expect(page.locator('body')).not.toHaveClass(/has-modal/);

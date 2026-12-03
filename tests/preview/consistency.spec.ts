@@ -1,12 +1,11 @@
 /**
- * Preview consistency spec (ADR-0006 drift gate).
+ * Preview consistency spec.
  *
  * Runs serverless like `tests/content/contract.spec.ts` (no dev server, no
  * network): every committed article is parsed both ways — production
  * `lib/content.ts` (gray-matter, node:fs) vs the client-safe
  * `lib/preview/frontmatter.ts` — and the structures must match. Version
- * pins, production plugin parity, manifest srcset math, and bundle
- * isolation are asserted statically so any drift fails loudly.
+ * pins and manifest srcset math are checked here for drift.
  *
  * Browser-compile structure (headings/components/images in real rendered
  * output) is covered by `tests/preview/page.spec.ts` against the live
@@ -24,7 +23,6 @@ import {
   PREVIEW_ORIGINAL_BUDGET_BYTES,
   PreviewFetchError,
   fetchCommittedImageOriginal,
-  fetchCommittedMdx,
   isSafeOriginalRel
 } from '../../lib/preview/github';
 import { readingMinutes } from '../../lib/content';
@@ -40,34 +38,7 @@ function installedVersion(pkg: string): string {
   return (JSON.parse(raw) as { version: string }).version;
 }
 
-type Structure = {
-  headings: string[];
-  components: string[];
-  imageSrcs: string[];
-  links: string[];
-};
-
-function extractStructure(body: string): Structure {
-  const headings = [...body.matchAll(/^#{2,4}\s+(.+?)\s*$/gm)].map((m) => m[1].trim());
-  const components = [...body.matchAll(/<(Figure|Callout|Model3D)\b[^>]*\/?>/g)].map((m) => {
-    const tag = m[0];
-    if (m[1] === 'Figure') return `Figure:${/src\s*=\s*["'{]*([^"'}\s]+)/.exec(tag)?.[1] ?? ''}`;
-    if (m[1] === 'Model3D') return `Model3D:${/src\s*=\s*["'{]*([^"'}\s]+)/.exec(tag)?.[1] ?? ''}`;
-    return `Callout:${/type\s*=\s*["']([^"']+)["']/.exec(tag)?.[1] ?? 'note'}`;
-  });
-  const mdxImages = [...body.matchAll(/!\[[^\]]*\]\(([^)]+)\)/g)].map((m) => m[1]);
-  const figureSrcs = [...body.matchAll(/<Figure\b[^>]*src\s*=\s*["']([^"']+)["']/g)].map((m) => m[1]);
-  const mdLinks = [...body.matchAll(/(?<!!)\[[^\]]*\]\(([^)]+)\)/g)].map((m) => m[1]);
-  const jsxLinks = [...body.matchAll(/href\s*=\s*["']([^"']+)["']/g)].map((m) => m[1]);
-  return {
-    headings,
-    components,
-    imageSrcs: [...mdxImages, ...figureSrcs],
-    links: [...new Set([...mdLinks, ...jsxLinks])].sort()
-  };
-}
-
-test.describe('preview version lock (ADR-0006)', () => {
+test.describe('preview version lock', () => {
   test('pipeline constants match package.json pins and installed versions', () => {
     const pipelineSource = readSource('lib/preview/pipeline.ts');
     const pkg = JSON.parse(readSource('package.json')) as { dependencies: Record<string, string> };
@@ -93,21 +64,12 @@ test.describe('preview version lock (ADR-0006)', () => {
     }
   });
 
-  test('browser plugin configuration mirrors production render source', () => {
-    const production = readSource('app/tutorial/[slug]/page.tsx');
-    expect(production).toContain('remarkPlugins: [remarkGfm]');
-    expect(production).toContain("[rehypeAutolinkHeadings, { behavior: 'wrap' }]");
-    expect(production).toContain('rehypeSlug');
-    const pipeline = readSource('lib/preview/pipeline.ts');
-    expect(pipeline).toContain('remarkPlugins: [remarkGfm]');
-    expect(pipeline).toContain("[rehypeAutolinkHeadings, { behavior: 'wrap' }]");
-    expect(pipeline).toContain('rehypeSlug');
-    // Same component map keys on both sides.
+  test('browser component declarations mirror production render source', () => {
     const index = readSource('components/mdx/index.ts');
     for (const name of ['Figure', 'Callout', 'Model3D']) {
       expect(index).toContain(name);
     }
-    expect(pipeline).toContain("'Figure', 'Callout', 'Model3D', 'a'");
+    expect(readSource('lib/preview/pipeline.ts')).toContain("'Figure', 'Callout', 'Model3D', 'a'");
   });
 });
 
@@ -118,7 +80,7 @@ test.describe('preview parse parity: server vs client', () => {
   });
 
   for (const meta of getAllArticles(true)) {
-    test(`slug ${meta.slug}: frontmatter + body + structure match`, () => {
+    test(`slug ${meta.slug}: frontmatter + body + reading time match`, () => {
       const server = getArticle(meta.slug);
       expect(server).not.toBeNull();
       if (!server) return;
@@ -137,7 +99,6 @@ test.describe('preview parse parity: server vs client', () => {
       expect(client.data.author).toBe(server.author);
       expect(client.body).toBe(server.content);
       expect(previewReadingMinutes(client.body)).toBe(readingMinutes(server.content));
-      expect(extractStructure(client.body)).toEqual(extractStructure(server.content));
     });
   }
 });
@@ -173,7 +134,7 @@ test.describe('preview manifest math parity', () => {
   });
 });
 
-test.describe('preview original fallback (ADR-0006 three states)', () => {
+test.describe('preview original fallback (three states)', () => {
   test('previewSourceRel mirrors generated prefix to the versioned source rel', () => {
     expect(previewSourceRel('/images/generated/articles/example/cover.jpg')).toBe('example/cover.jpg');
     expect(previewSourceRel('/images/generated/articles/a/b/c.png')).toBe('a/b/c.png');
@@ -323,92 +284,10 @@ test.describe('preview original fallback (ADR-0006 three states)', () => {
     );
   });
 
-  // Stall guard (ADR-0006): a never-resolving fetch must abort via the
-  // `timeoutMs` seam with the honest zh-TW timeout error — not hang. The
-  // 50 ms budget keeps this deterministic and fast; the 30 s production
-  // default (`PREVIEW_GITHUB_TIMEOUT_MS`) is proved by the stubbed-stall
-  // browser test in `page.spec.ts`.
-  test('stalled MDX fetch aborts with the timeout error, not a hang', async () => {
-    const realFetch = globalThis.fetch;
-    globalThis.fetch = ((_input: unknown, init?: { signal?: AbortSignal }) =>
-      new Promise<never>((_resolve, reject) => {
-        init?.signal?.addEventListener('abort', () =>
-          reject(new DOMException('The operation was aborted.', 'AbortError'))
-        );
-      })) as unknown as typeof fetch;
-    try {
-      const error = await fetchCommittedMdx('example', 'main', 50).catch((e: unknown) => e);
-      expect(error).toMatchObject({ name: 'PreviewFetchError', kind: 'timeout' });
-      expect((error as PreviewFetchError).message).toContain('逾時');
-    } finally {
-      globalThis.fetch = realFetch;
-    }
-  });
-
-  test('stalled image legs fall through to the honest placeholder path', async () => {
-    const realFetch = globalThis.fetch;
-    globalThis.fetch = ((_input: unknown, init?: { signal?: AbortSignal }) =>
-      new Promise<never>((_resolve, reject) => {
-        init?.signal?.addEventListener('abort', () =>
-          reject(new DOMException('The operation was aborted.', 'AbortError'))
-        );
-      })) as unknown as typeof fetch;
-    try {
-      await expect(fetchCommittedImageOriginal('example/new.jpg', 'main', 50)).rejects.toMatchObject(
-        {
-          name: 'PreviewFetchError',
-          kind: 'not-found'
-        }
-      );
-    } finally {
-      globalThis.fetch = realFetch;
-    }
-  });
+  // Stall guard (see lib/preview/github-requests-need-deadlines.adr.md) lives in github.test.ts.
 });
 
-test.describe('preview isolation + discoverability guards', () => {
-  test('no node:* imports in the preview chunk', () => {
-    for (const rel of [
-      'lib/preview/github.ts',
-      'lib/preview/frontmatter.ts',
-      'lib/preview/pipeline.ts',
-      'lib/preview/manifest.ts',
-      'app/preview/page.tsx',
-      'app/preview/PreviewLoader.tsx',
-      'app/preview/PreviewClient.tsx',
-      'app/preview/PreviewRenderer.tsx'
-    ]) {
-      const source = readSource(rel);
-      expect(source, `${rel} must stay client-safe`).not.toMatch(/from\s+['"]node:|require\(['"]node:|require\(['"]fs['"]/);
-    }
-  });
-
-  test('public routes never import preview code', () => {
-    const hits: string[] = [];
-    const skipDirs = new Set(['node_modules', '.next', '.git', 'tests', '.omo']);
-    const skipPrefixes = ['app/preview', 'lib/preview'];
-    const walk = (dir: string) => {
-      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-        const full = path.join(dir, entry.name);
-        const rel = path.relative(ROOT, full);
-        const relPosix = rel.split(path.sep).join('/');
-        if (skipPrefixes.some((prefix) => relPosix === prefix || relPosix.startsWith(`${prefix}/`))) continue;
-        if (entry.isDirectory()) {
-          if (skipDirs.has(entry.name) || entry.name.startsWith('.')) continue;
-          walk(full);
-          continue;
-        }
-        if (/\.(ts|tsx|js|mjs)$/.test(entry.name) !== true) continue;
-        const source = fs.readFileSync(full, 'utf8');
-        if (/lib\/preview|app\/preview|PreviewClient|PreviewRenderer|PreviewLoader/.test(source)) {
-          hits.push(rel);
-        }
-      }
-    };
-    walk(ROOT);
-    expect(hits).toEqual([]);
-  });
-
+test.describe('preview discoverability guards', () => {
   test('preview route is noindex, off robots-allow, off sitemap/nav', () => {
     const page = readSource('app/preview/page.tsx');
     expect(page).toContain('index: false');

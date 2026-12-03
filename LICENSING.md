@@ -57,7 +57,7 @@ involved.
 Generated article derivatives under `public/images/generated/articles/` plus
 the manifest `public/images/generated/articles.manifest.json` are unlicensed
 build artifacts, not separately licensed works: they are gitignored, regenerated
-by `prebuild` (`npm run images:articles`) and the dev watcher from the tracked
+by build preparation (`pnpm images:articles`) and the dev watcher from the tracked
 sources above, and must never be copied out as standalone assets. Treat them
 like compiled output — the sources are the owned originals.
 

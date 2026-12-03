@@ -71,9 +71,9 @@ function PreviewInner() {
   }, []);
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- The URL-triggered fetch shares the form's immediate loading and validation states.
     if (initialSlug) void load(initialSlug, initialBranch);
-    // Boot from URL once; later navigations go through the form.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- Boot from URL once; subsequent loads go through the form.
   }, []);
 
   return (

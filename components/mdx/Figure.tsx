@@ -45,6 +45,7 @@ export default function Figure({ src, alt, caption, width, height }: FigureProps
           />
         </picture>
       ) : (
+        // eslint-disable-next-line @next/next/no-img-element -- Unmanaged MDX images can omit dimensions and keep their direct source URL.
         <img
           src={src}
           alt={alt}

@@ -29,9 +29,11 @@ export function ShootRequestCaptcha({
   const [HCaptcha, setHCaptcha] = useState<typeof import('@hcaptcha/react-hcaptcha').default | null>(null);
   const [ready, setReady] = useState(false);
   const [message, setMessage] = useState('');
-  const failed = useRef(false);
+  const [showRetry, setShowRetry] = useState(false);
+  const failed = useRef(false); // SDK callbacks must see failure before React re-renders.
   const fail = () => {
     failed.current = true;
+    setShowRetry(true);
     setReady(false);
     setMessage(SERVICE_ERROR);
     onInvalidate();
@@ -72,7 +74,7 @@ export function ShootRequestCaptcha({
       /> : null}
       {!ready && !message ? <p role="status" className="text-sm leading-relaxed">人機驗證載入中，仍可繼續填寫資料。</p> : null}
       {message ? <p role="alert" className="text-sm leading-relaxed">{message}</p> : null}
-      {failed.current ? <button type="button" disabled={submitting} onClick={onRetry}
+      {showRetry ? <button type="button" disabled={submitting} onClick={onRetry}
         className="inline-flex min-h-12 items-center text-base underline underline-offset-4">重試人機驗證</button> : null}
     </div>
   );
