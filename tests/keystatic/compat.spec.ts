@@ -210,12 +210,13 @@ test.describe('keystatic compat gate (local loopback)', () => {
       // generated prefix. Byte identity (SHA-256 vs the hero-1.jpg source) is
       // the migration proof — strictly stronger than a basename substring.
       const forcedCover = `/images/generated/articles/${fx.slug}/cover.jpg`;
-      // Wait for the watcher to finish the uploaded sources before teardown
-      // removes that run's generated output and manifest rows.
+      // Sharp encodes both full-size uploads before publishing the manifest.
+      // On CI this can outlast the default assertion timeout, and teardown
+      // would delete the inputs while Sharp is still reading them.
       await expect.poll(() => {
         const manifest = JSON.parse(readFileSync(MANIFEST_FILE, 'utf8')) as { items: Record<string, unknown> };
         return manifest.items[`${fx.slug}/cover.jpg`];
-      }).toBeDefined();
+      }, { timeout: 90_000, message: `generate article images for ${fx.slug}` }).toBeDefined();
       expect(cover, 'cover must migrate through the real image control to the documented field-key path').toBe(
         forcedCover
       );
