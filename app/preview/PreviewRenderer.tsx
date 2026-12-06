@@ -376,7 +376,7 @@ export default function PreviewRenderer({ slug, branch, parsed }: PreviewRendere
       <div
         data-preview-body
         className={`
-        article-heading-links
+        article-links
         mx-auto
         max-w-[760px]
         border-x
@@ -415,8 +415,6 @@ export default function PreviewRenderer({ slug, branch, parsed }: PreviewRendere
         [&_a]:border-[rgba(10,10,10,0.48)]
         [&_a]:transition-[color,border-color]
         [&_a]:duration-[var(--transition-fast)]
-        [&_a:hover]:border-white
-        [&_a:hover]:text-white
         [&_strong]:font-semibold
         [&_strong]:text-[var(--color-text)]
         [&_ul]:mb-[1.6em]

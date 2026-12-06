@@ -75,14 +75,17 @@ test.beforeEach(async ({ page }, info) => {
 });
 
 test.describe('preview renders committed article like production', () => {
-  test('rendered structure and heading links match the tutorial for the same committed MDX', async ({ page, isMobile }) => {
+  test('rendered structure matches the tutorial and article links stay readable', async ({ page, isMobile }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     const mdx = readFileSync('content/articles/example.mdx', 'utf8');
+    const bodyLinkHref = '#fixture-body-link';
+    const bodyLinkText = '一般內文連結';
+    const expectStyle = expect.configure({ soft: true, timeout: 3_000 });
     await page.route('https://api.github.com/**/contents/content/articles/example.mdx?*', (route) =>
       route.fulfill({
         contentType: 'text/plain; charset=utf-8',
         headers: { 'Access-Control-Allow-Origin': '*' },
-        body: mdx
+        body: `${mdx}\n\n[${bodyLinkText}](${bodyLinkHref})\n`
       })
     );
     await page.goto('/tutorial/example');
@@ -102,28 +105,47 @@ test.describe('preview renders committed article like production', () => {
     await page.goto('/preview?slug=example&branch=main');
     const previewBody = page.locator('[data-preview-body]');
     await expect(previewBody.locator('h2')).toHaveText(EXPECTED_H2);
-    expect(await renderedStructure(previewBody)).toEqual(tutorial);
+    expect(await renderedStructure(previewBody)).toEqual({
+      ...tutorial,
+      links: [...tutorial.links, bodyLinkHref]
+    });
     await expectReadableHeadingLinks(previewBody);
 
+    const bodyLink = previewBody.getByRole('link', { name: bodyLinkText, exact: true });
+    const bodyLinkColor = await bodyLink.evaluate((link) => getComputedStyle(link).color);
+    await previewBody.locator('h2 > a').last().focus();
+    await page.keyboard.press('Tab');
+    await expect(bodyLink).toBeFocused();
+    await expectActiveLinkStyle(bodyLink, bodyLinkColor, 'body link on keyboard focus');
+    await page.keyboard.press('Shift+Tab');
+    await hoverOrTap(bodyLink);
+    await expectActiveLinkStyle(bodyLink, bodyLinkColor, 'body link on hover or tap');
+
     async function expectReadableHeadingLinks(body: Locator) {
-      const expectStyle = expect.configure({ soft: true, timeout: 3_000 });
       const links = body.locator('h2 > a');
       const firstLink = links.first();
       const normalColor = await firstLink.evaluate((link) => getComputedStyle(link).color);
-      if (isMobile) {
-        await firstLink.tap();
-      } else {
-        await firstLink.hover();
-      }
-      await expectStyle(firstLink, 'heading link should keep its normal color on hover or tap').toHaveCSS('color', normalColor);
-      await expectStyle(firstLink).toHaveCSS('text-decoration-line', 'underline');
+      await hoverOrTap(firstLink);
+      await expectActiveLinkStyle(firstLink, normalColor, 'heading link on hover or tap');
 
       await firstLink.focus();
       await page.keyboard.press('Tab');
       const nextLink = links.nth(1);
       await expect(nextLink).toBeFocused();
-      await expectStyle(nextLink, 'heading link should keep its normal color on keyboard focus').toHaveCSS('color', normalColor);
-      await expectStyle(nextLink).toHaveCSS('text-decoration-line', 'underline');
+      await expectActiveLinkStyle(nextLink, normalColor, 'heading link on keyboard focus');
+    }
+
+    async function hoverOrTap(link: Locator) {
+      if (isMobile) {
+        await link.tap();
+      } else {
+        await link.hover();
+      }
+    }
+
+    async function expectActiveLinkStyle(link: Locator, normalColor: string, interaction: string) {
+      await expectStyle(link, `${interaction} should be underlined`).toHaveCSS('text-decoration-line', 'underline');
+      await expectStyle(link, `${interaction} should keep its normal color`).toHaveCSS('color', normalColor);
     }
   });
 

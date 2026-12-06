@@ -9,8 +9,6 @@ export default function MDXLink({ href = '', children, ...props }: React.AnchorH
           border-[rgba(10,10,10,0.48)]
           transition-[color,border-color]
           duration-[var(--transition-fast)]
-          hover:border-white
-          hover:text-white
         `}
         href={href}
         target="_blank"
@@ -28,8 +26,6 @@ export default function MDXLink({ href = '', children, ...props }: React.AnchorH
         border-[rgba(10,10,10,0.48)]
         transition-[color,border-color]
         duration-[var(--transition-fast)]
-        hover:border-white
-        hover:text-white
       `}
       href={href}
       {...props}
