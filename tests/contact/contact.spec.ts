@@ -209,12 +209,28 @@ test('pristine Close, Escape and backdrop restore focus and scroll with one capt
 test('dirty modal allows continuing or discarding and warns before ending a pending wait', async ({ page, contact }) => {
   // Given: dirty local text, with no provider request.
   await open(page); await field(page, 'applicant').fill('保留此內容');
+  const notes = field(page, 'notes');
+  await notes.scrollIntoViewIfNeeded();
+  await notes.fill('從表單底部繼續填寫');
+  const formScroll = page.getByRole('dialog').locator('.overflow-y-auto');
+  const readScroll = () => formScroll.evaluate((element) => element.scrollTop);
+  const scroll = await readScroll();
+  expect(scroll).toBeGreaterThan(0);
+
   // When: a dismissal requests confirmation instead of losing work.
-  await close(page).click();
-  // Then: continue/Escape cancel confirmation; explicit discard resets on fresh mount.
-  await expect(page.getByRole('button', { name: '繼續填寫' })).toBeFocused(); await page.keyboard.press('Escape');
-  await expect(field(page, 'applicant')).toHaveValue('保留此內容'); await close(page).click();
-  await page.getByRole('button', { name: '繼續填寫' }).click(); await expect(field(page, 'applicant')).toHaveValue('保留此內容');
+  await page.keyboard.press('Escape');
+  const confirmation = page.getByRole('region', { name: '確認關閉表單' });
+  const continueButton = confirmation.getByRole('button', { name: '繼續填寫' });
+  await expect(confirmation).toBeInViewport({ ratio: 1 });
+  await expect(continueButton).toBeFocused();
+  await continueButton.click();
+  await expect(close(page)).toBeFocused();
+  expect(await readScroll()).toBe(scroll);
+  await expect(notes).toHaveValue('從表單底部繼續填寫');
+
+  // Escape also cancels confirmation; explicit discard resets on fresh mount.
+  await close(page).click(); await expect(continueButton).toBeFocused(); await page.keyboard.press('Escape');
+  await expect(field(page, 'applicant')).toHaveValue('保留此內容');
   await close(page).click(); await page.getByRole('button', { name: '確認關閉', exact: true }).click();
   await expect(page.locator('#shootTrigger')).toBeFocused(); await page.locator('#shootTrigger').click(); await expect(field(page, 'applicant')).toHaveValue('');
 
