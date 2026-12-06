@@ -4,7 +4,7 @@ out/
 next-env.d.ts
 .vercel/
 dist/
-# ADR-0004: editor-managed article derivatives regenerate at prebuild/dev.
+# Article derivatives regenerate at build/dev time; see unifying-article-and-site-image-pipelines.adr.md.
 # Sources under assets/articles/ are tracked; generated outputs are not.
 public/images/generated/articles/
 public/images/generated/articles.manifest.json
@@ -14,6 +14,7 @@ public/images/generated/articles.manifest.json
 # TypeScript incremental build cache (rewritten by every build).
 *.tsbuildinfo
 # Local agent/tool working directories.
+.agent/
 .omo/
 .playwright-mcp/
 # Playwright failure artifacts.

@@ -12,9 +12,9 @@
  *  (5) cross-surface parity (getAllArticles / sitemap / RSS / formatDate)
  *  (6) summary + exit 1 on errors
  *
- * Post-migration media rule (ADR-0004): an article cover or Figure src is
- * accepted iff it lives under `/images/generated/articles/<slug>/…` with an
- * image extension, backed by a versioned source under the mirrored
+ * An article cover or Figure src is accepted iff it lives under
+ * `/images/generated/articles/<slug>/…` with an image extension, backed by
+ * a versioned source under the mirrored
  * `assets/articles/<slug>/…` path (source existence IS required — sources are
  * tracked; generated-derivative existence is never required before
  * generation, since `prebuild` validates before generating). Any other
@@ -28,8 +28,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import matter from 'gray-matter';
-
+import { parseArticleFrontmatter } from '../lib/article-frontmatter.js';
 import {
   ARTICLE_GENERATED_PREFIX,
   ARTICLE_SOURCE_ROOT,
@@ -127,12 +126,21 @@ async function main(): Promise<void> {
 
   const nonDraftSlugs: string[] = [];
   const mediaRefs: { slug: string; kind: string; value: string }[] = [];
+  const parsedFrontmatter: { slug: string; data: ReturnType<typeof parseArticleFrontmatter>['data'] }[] = [];
 
   for (const file of files) {
     const slug = file.replace(/\.mdx?$/, '');
     const abs = path.join(ARTICLES_DIR, file);
     const raw = fs.readFileSync(abs, 'utf8');
-    const { data, content: body } = matter(raw);
+    let frontmatterFile: ReturnType<typeof parseArticleFrontmatter>;
+    try {
+      frontmatterFile = parseArticleFrontmatter(raw);
+    } catch (error) {
+      fail(`${slug}:1: frontmatter: ${error instanceof Error ? error.message : String(error)}`);
+      continue;
+    }
+    const { data, content: body } = frontmatterFile;
+    parsedFrontmatter.push({ slug, data });
 
     // ---- (2) strict schema -------------------------------------------------
     const parsed = frontmatterStrictSchema.safeParse(data);
@@ -318,10 +326,7 @@ async function main(): Promise<void> {
   } catch {
     fail('parity: unable to read app/rss.xml/route.ts');
   }
-  for (const file of files) {
-    const slug = file.replace(/\.mdx?$/, '');
-    const raw = fs.readFileSync(path.join(ARTICLES_DIR, file), 'utf8');
-    const { data } = matter(raw);
+  for (const { slug, data } of parsedFrontmatter) {
     if (data.draft === true) continue;
     const dateValue = data.date instanceof Date ? data.date.toISOString().slice(0, 10) : String(data.date ?? '');
     const pubDate = new Date(`${dateValue}T00:00:00Z`);

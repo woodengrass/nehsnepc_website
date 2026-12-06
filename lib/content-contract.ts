@@ -15,9 +15,9 @@ import { z } from 'zod';
  * build validation only — they are not guaranteed pre-save validation for CMS
  * entries.
  *
- * Media rule (post-migration, ADR-0004): article covers and Figure sources are
- * editor-managed paths under `/images/generated/articles/<slug>/…`, backed by
- * versioned sources under `assets/articles/<slug>/…`. Anything else fails.
+ * Article covers and Figure sources are editor-managed paths under
+ * `/images/generated/articles/<slug>/…`, backed by versioned sources under
+ * `assets/articles/<slug>/…`. Anything else fails.
  */
 
 // ---------------------------------------------------------------------------

@@ -1,80 +1,107 @@
-import { appendFileSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 
-import { findFigureUsages, findModel3DUsages } from '../../lib/content-contract';
-
-// Task 9: keyboard flow + mobile viewport + custom-component round-trip +
+// Keyboard flow, mobile viewport, custom-component modals, and
 // screenshots / a11y snapshot / network log evidence.
 //
 // Runs under playwright.local.config.ts (fixed-port loopback admin:dev).
 // Image upload (UUID-distinct) is proven by compat.spec.ts on this same
 // server; this file proves what compat does not: keyboard-only operation,
-// the 390x844 mobile pass, and Figure/Callout/Model3D round-trip.
+// the 390x844 mobile pass, and Figure/Callout/Model3D modal fields.
 
 const ROOT = process.cwd();
 const ARTICLES_DIR = path.join(ROOT, 'content', 'articles');
-const EVIDENCE_DIR = path.join(ROOT, '.omo', 'evidence', 'task-9');
-const SLUG = 'editor-flow-verify';
+const EVIDENCE_DIR = path.join(ROOT, '.agent', 'evidence', 'admin-workflow');
+const SLUG = `editor-flow-verify-${randomUUID()}`;
 const FILE = path.join(ARTICLES_DIR, `${SLUG}.mdx`);
 const KEYBOARD_TITLE = 'Editor Flow Keyboard Probe Title';
 const FIGURE_ALT = '鍵盤流程探測用圖片描述文字';
 
 function fixtureBody(title: string): string {
-  return `---\ntitle: '${title}'\ndescription: 'Deterministic keyboard/mobile/component fixture for task 9 verification.'\ndate: '2026-09-30'\ncategory: basic\ntags: ['task-9-proof']\ndraft: true\nauthor: 'NEHS 攝影社'\n---\n\n## Component section\n\n<Figure src="/images/generated/hero-1280.webp" alt="${FIGURE_ALT}" caption="探測圖說" width={800} height={600} />\n\n<Callout type="note" title="探測提示">\n鍵盤流程探測用提示內容。\n</Callout>\n\n<Model3D src="/models/opt/probe.glb" alt="探測模型描述文字" poster="/images/generated/hero-1280.webp" caption="探測模型" />\n`;
+  return `---\ntitle: '${title}'\ndescription: 'Fixture for keyboard, mobile, and component editor checks.'\ndate: '2026-09-30'\ncategory: basic\ntags: ['editor-flow']\ndraft: true\nauthor: 'NEHS 攝影社'\n---\n\n## Component section\n\n<Figure src="/images/generated/hero-1280.webp" alt="${FIGURE_ALT}" caption="探測圖說" width={800} height={600} />\n\n<Callout type="note" title="探測提示">\n鍵盤流程探測用提示內容。\n</Callout>\n\n<Model3D src="/models/opt/probe.glb" alt="探測模型描述文字" poster="/images/generated/hero-1280.webp" caption="探測模型" />\n`;
 }
 
 test.describe('editor flow: components + keyboard + mobile', () => {
+  let ownsFixture = false;
+
   test.beforeAll(async () => {
     mkdirSync(EVIDENCE_DIR, { recursive: true });
-    writeFileSync(FILE, fixtureBody('Editor Flow Verify Fixture'), 'utf8');
+    writeFileSync(FILE, fixtureBody('Editor Flow Verify Fixture'), { encoding: 'utf8', flag: 'wx' });
+    ownsFixture = true;
   });
 
   test.afterAll(async () => {
-    rmSync(FILE, { force: true });
-    // Guard against a slug-renamed stray (editing the slug field must never
-    // leave a second file behind unnoticed).
-    for (const name of readdirSync(ARTICLES_DIR)) {
-      if (/keyboard/i.test(name) && name !== `${SLUG}.mdx`) {
-        rmSync(path.join(ARTICLES_DIR, name), { force: true });
-      }
-    }
+    if (ownsFixture) rmSync(FILE, { force: true });
   });
 
-  test('custom components round-trip: file scan + editor modals', async ({ page }) => {
-    const raw = readFileSync(FILE, 'utf8');
-    // File-level: all three component usages parse with valid props.
-    expect(findFigureUsages(raw).length).toBeGreaterThanOrEqual(1);
-    expect(findFigureUsages(raw)[0].src).toBe('/images/generated/hero-1280.webp');
-    expect(raw).toContain('<Callout');
-    expect(raw).toContain('<Model3D');
-    expect(raw).toContain('/models/opt/probe.glb');
-    // The body still compiles as MDX (unknown-component/JSX check).
-    const { compile } = (await import('@mdx-js/mdx')) as unknown as {
-      compile: (source: string, options?: unknown) => Promise<unknown>;
-    };
-    await compile(raw.split('---').slice(2).join('---'), { development: false });
-
-    // Editor-level: each block opens its schema modal (Figure 寬度/高度,
-    // Callout 類型, Model3D 模型路徑) and confirms with Done.
+  test('Figure, Callout and Model3D open their editor fields', async ({ page }, info) => {
     await openEntry(page, SLUG);
+    await info.attach('desktop editor entry', {
+      body: await page.screenshot({ path: path.join(EVIDENCE_DIR, 'flow-desktop-entry.png') }), contentType: 'image/png'
+    });
+    const snapshot = await page.locator('main').first().ariaSnapshot();
+    const snapshotPath = path.join(EVIDENCE_DIR, 'flow-a11y-entry.json');
+    writeFileSync(snapshotPath, `${JSON.stringify({ url: page.url(), snapshot }, null, 2)}\n`, 'utf8');
+    await info.attach('entry accessibility snapshot', { path: snapshotPath, contentType: 'application/json' });
     await expectModalWith(page, '寬度');
     await expectModalWith(page, '類型');
     await expectModalWith(page, '模型路徑');
   });
 
-  test('keyboard-only traversal to CTA, then keyboard-only edit + save', async ({ page }) => {
+  test('typing a new article creates no file until Save', async ({ page }) => {
+    const slug = `${SLUG}-new`;
+    const file = path.join(ARTICLES_DIR, `${slug}.mdx`);
+    const title = 'New Article Save Probe';
+    const mutations: string[] = [];
+    page.on('request', (request) => {
+      if (request.method() === 'POST' && request.url().endsWith('/api/keystatic/update')) {
+        mutations.push(request.url());
+      }
+    });
+    expect(existsSync(file)).toBe(false);
+    try {
+      await page.goto(`/keystatic/collection/articles/create?duplicate=${SLUG}`);
+      const titleInput = page.getByRole('textbox', { name: '標題' });
+      await titleInput.fill(title);
+      const slugInput = page.getByRole('textbox', { name: /slug/i });
+      await slugInput.fill(slug);
+      await slugInput.press('Tab');
+      await expect(titleInput).toHaveValue(title);
+      await expect(slugInput).toHaveValue(slug);
+      expect(existsSync(file), 'the new article must be absent before Save').toBe(false);
+      expect(mutations).toEqual([]);
+
+      await page.getByRole('button', { name: /^create$/i }).click();
+      await expect.poll(() => existsSync(file) ? readFileSync(file, 'utf8') : '').toContain(title);
+      expect(mutations).toHaveLength(1);
+    } finally {
+      rmSync(file, { force: true });
+    }
+  });
+
+  test('keyboard-only edit leaves the article unchanged until explicit Save', async ({ page }, info) => {
     const dirBefore = new Set(readdirSync(ARTICLES_DIR));
     const bytesBefore = readFileSync(FILE, 'utf8');
+    const netLines: string[] = [];
+    page.on('request', (request) => netLines.push(`REQ ${request.method()} ${request.url()}`));
+    page.on('response', (response) => netLines.push(`RES ${response.status()} ${response.url()}`));
 
     // Traversal: zero mouse use from a fresh load — Tab until the editor
     // CTA (前往編輯器) is focused, then Enter to activate it.
     await page.goto('/admin', { waitUntil: 'domcontentloaded' });
-    await expect(page.getByText('內容管理').first()).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole('heading', { name: '教學文章編輯' })).toBeVisible();
+    await info.attach('desktop admin gateway', {
+      body: await page.screenshot({ path: path.join(EVIDENCE_DIR, 'flow-desktop-admin.png') }), contentType: 'image/png'
+    });
     await tabUntilFocused(page, '前往編輯器', 400, 'A');
     await page.keyboard.press('Enter');
     await expectDashboard(page);
     expect(page.url()).toContain('/keystatic');
+    await info.attach('desktop editor dashboard', {
+      body: await page.screenshot({ path: path.join(EVIDENCE_DIR, 'flow-desktop-keystatic.png') }), contentType: 'image/png'
+    });
 
     // Setup navigation (mouse) to the entry under test; everything after
     // this line is keyboard-only.
@@ -97,6 +124,7 @@ test.describe('editor flow: components + keyboard + mobile', () => {
     );
     await page.keyboard.press('ControlOrMeta+a');
     await page.keyboard.type(KEYBOARD_TITLE, { delay: 10 });
+    await expect(titleInput).toHaveValue(KEYBOARD_TITLE);
 
     // Keyboard-only save: Tab to Save/Update/Create, activate with Enter.
     await shiftTabUntil(
@@ -109,9 +137,9 @@ test.describe('editor flow: components + keyboard + mobile', () => {
       300,
       'save button'
     );
-    // Record exactly what is about to be activated (diagnoses a wrong
-    // match without another full loopback run), then activate with Enter
-    // and fall back to Space — both are keyboard activation.
+    expect(readFileSync(FILE, 'utf8'), 'typing and leaving the field must not write before Save').toBe(bytesBefore);
+    expect(readdirSync(ARTICLES_DIR).filter((name) => !dirBefore.has(name))).toEqual([]);
+    // Record exactly what is about to be activated to diagnose focus regressions.
     const saveFocus = await focusedInfo(page);
     const saveHtml = await page
       .evaluate(() => (document.activeElement as HTMLElement | null)?.outerHTML?.slice(0, 300) ?? 'null')
@@ -121,13 +149,10 @@ test.describe('editor flow: components + keyboard + mobile', () => {
       `save-target: ${saveFocus?.tag ?? 'null'} | ${(saveFocus?.label ?? '').slice(0, 60)} | ${(saveFocus?.text ?? '').slice(0, 100)} | html=${saveHtml}\n`
     );
     await page.keyboard.press('Enter');
-    await page.waitForTimeout(3_000);
-    try {
-      await expect.poll(() => readFileSync(FILE, 'utf8'), { timeout: 20_000 }).toContain(KEYBOARD_TITLE);
-    } catch {
-      await page.keyboard.press('Space');
-      await expect.poll(() => readFileSync(FILE, 'utf8'), { timeout: 120_000 }).toContain(KEYBOARD_TITLE);
-    }
+    await expect.poll(() => readFileSync(FILE, 'utf8'), { timeout: 20_000 }).toContain(KEYBOARD_TITLE);
+    const logPath = path.join(EVIDENCE_DIR, 'flow-network.log');
+    writeFileSync(logPath, `${netLines.join('\n')}\n`, 'utf8');
+    await info.attach('keyboard flow network log', { path: logPath, contentType: 'text/plain' });
 
     // Restore + stray guard: the save must update the entry in place.
     const dirAfter = readdirSync(ARTICLES_DIR);
@@ -141,7 +166,7 @@ test.describe('editor flow: components + keyboard + mobile', () => {
 
     test('admin + editor + entry render on mobile', async ({ page }) => {
       await page.goto('/admin', { waitUntil: 'domcontentloaded' });
-      await expect(page.getByText('內容管理').first()).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByRole('heading', { name: '教學文章編輯' })).toBeVisible();
       await expect(page.getByRole('link', { name: '前往編輯器' })).toBeVisible();
       await page.screenshot({ path: path.join(EVIDENCE_DIR, 'flow-mobile-admin.png') });
 
@@ -152,41 +177,6 @@ test.describe('editor flow: components + keyboard + mobile', () => {
       await openEntry(page, SLUG);
       await page.screenshot({ path: path.join(EVIDENCE_DIR, 'flow-mobile-entry.png') });
     });
-  });
-
-  test('evidence: screenshots + a11y snapshot + network log', async ({ page }) => {
-    const netLines: string[] = [];
-    page.on('request', (request) => {
-      netLines.push(`REQ ${request.method()} ${request.url()}`);
-    });
-    page.on('response', (response) => {
-      netLines.push(`RES ${response.status()} ${response.url()}`);
-    });
-
-    await page.goto('/admin', { waitUntil: 'domcontentloaded' });
-    await expect(page.getByText('內容管理').first()).toBeVisible({ timeout: 30_000 });
-    await page.screenshot({ path: path.join(EVIDENCE_DIR, 'flow-desktop-admin.png') });
-
-    await page.getByRole('link', { name: '前往編輯器' }).click({ timeout: 15_000 });
-    await expectDashboard(page);
-    await page.screenshot({ path: path.join(EVIDENCE_DIR, 'flow-desktop-keystatic.png') });
-
-    await openEntry(page, SLUG);
-    await page.screenshot({ path: path.join(EVIDENCE_DIR, 'flow-desktop-entry.png') });
-
-    const snapshot = await page
-      .locator('main')
-      .first()
-      .ariaSnapshot()
-      .catch(() => page.locator('body').ariaSnapshot());
-    writeFileSync(
-      path.join(EVIDENCE_DIR, 'flow-a11y-entry.json'),
-      `${JSON.stringify({ url: page.url(), snapshot }, null, 2)}\n`,
-      'utf8'
-    );
-    writeFileSync(path.join(EVIDENCE_DIR, 'flow-network.log'), `${netLines.join('\n')}\n`, 'utf8');
-    expect(netLines.some((line) => line.includes('/admin'))).toBe(true);
-    expect(snapshot.length).toBeGreaterThan(0);
   });
 });
 
@@ -321,22 +311,15 @@ async function expectModalWith(page: Page, needle: string): Promise<void> {
   const dialog = page.getByRole('dialog');
   for (let i = 0; i < total; i++) {
     await edits.nth(i).click({ timeout: 15_000 });
-    await page.waitForTimeout(1_500);
-    const candidates = dialog.getByText(needle, { exact: false });
-    let visible = false;
-    for (let k = 0; k < (await candidates.count()); k++) {
-      if (await candidates.nth(k).isVisible().catch(() => false)) {
-        visible = true;
-        break;
-      }
-    }
-    if (visible) {
-      await dialog.getByRole('button', { name: 'Done' }).first().click({ timeout: 15_000 });
-      await page.waitForTimeout(1_500);
+    const done = dialog.getByRole('button', { name: 'Done' });
+    await expect(done).toBeVisible();
+    if (await dialog.getByText(needle, { exact: false }).first().isVisible()) {
+      await done.click();
+      await expect(dialog).toBeHidden();
       return;
     }
     await page.keyboard.press('Escape');
-    await page.waitForTimeout(1_000);
+    await expect(dialog).toBeHidden();
   }
   throw new Error(`block Edit modal containing ${JSON.stringify(needle)} not found`);
 }

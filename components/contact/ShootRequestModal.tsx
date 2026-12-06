@@ -226,17 +226,17 @@ export default function ShootRequestModal({
         >
           Close / 關閉
         </button>
+        {confirming ? (
+          <section className="space-y-4 border-b border-[rgba(17,17,17,0.25)] p-6" aria-label="確認關閉表單">
+            <p role="status">{dismissalState === 'submitting'
+              ? '停止等待不代表已取消送出。' : '尚未送出的內容將不會保留。'}</p>
+            <div className="flex flex-wrap gap-4">
+              <button ref={continueRef} type="button" onClick={cancelConfirmation}>繼續填寫</button>
+              <button type="button" onClick={close}>確認關閉</button>
+            </div>
+          </section>
+        ) : null}
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-          {confirming ? (
-            <section className="space-y-4 border-b border-[rgba(17,17,17,0.25)] p-6" aria-label="確認關閉表單">
-              <p role="status">{dismissalState === 'submitting'
-                ? '停止等待不代表已取消送出。' : '尚未送出的內容將不會保留。'}</p>
-              <div className="flex flex-wrap gap-4">
-                <button ref={continueRef} type="button" onClick={cancelConfirmation}>繼續填寫</button>
-                <button type="button" onClick={close}>確認關閉</button>
-              </div>
-            </section>
-          ) : null}
           <div inert={confirming}>{children}</div>
         </div>
       </div>

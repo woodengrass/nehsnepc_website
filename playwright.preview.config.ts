@@ -9,14 +9,14 @@ const PORT = Number(process.env.PREVIEW_PORT ?? 3145);
 const BASE_URL = `http://localhost:${PORT}`;
 
 export default defineConfig({
-  testDir: './tests/preview',
-  testMatch: ['page.spec.ts'],
+  testDir: './tests',
+  testMatch: ['**/preview/page.spec.ts', '**/tools/exposure-calculator.spec.ts'],
   timeout: 180_000,
   expect: { timeout: 30_000 },
   fullyParallel: false,
   workers: 1,
   retries: 0,
-  reporter: [['list'], ['json', { outputFile: '.omo/evidence/preview-branch/preview-page-report.json' }]],
+  reporter: [['list'], ['json', { outputFile: '.agent/evidence/preview-branch/preview-page-report.json' }]],
   projects: [
     { name: 'desktop', use: { ...devices['Desktop Chrome'], viewport: { width: 1280, height: 900 } } },
     { name: 'mobile', use: { ...devices['Pixel 7'], viewport: { width: 390, height: 844 } } }
@@ -25,6 +25,7 @@ export default defineConfig({
     command: `node scripts/dev_with_article_images.mjs --port ${PORT}`,
     url: BASE_URL,
     reuseExistingServer: false,
+    gracefulShutdown: { signal: 'SIGTERM', timeout: 10_000 },
     timeout: 180_000,
     stdout: 'pipe',
     stderr: 'pipe'

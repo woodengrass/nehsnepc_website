@@ -17,6 +17,7 @@ export default function TutorialCover({ src, alt, className, sizes, eager = fals
   const fetchPriority = eager ? 'high' : 'auto';
   if (!set) {
     return (
+      // eslint-disable-next-line @next/next/no-img-element -- Unmanaged covers retain their intrinsic size and direct source URL.
       <img
         src={src}
         alt={alt}

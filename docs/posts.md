@@ -1,24 +1,24 @@
 # Posts and MDX Content
 
-Implementation source of truth is the code at `content/articles/`, `app/tutorial/`, `lib/content.ts`, `lib/content-contract.ts`, `lib/format.ts`, `components/mdx/`, `components/articles/TutorialCover.tsx`, `keystatic.config.ts`, and `scripts/validate_articles.ts`. Frontmatter fields, category values, query code, plugin lists, component props, validator groups, and image naming live there and are not repeated here. This document records only decisions, external contracts, history, and the runbook a maintainer cannot derive from code.
+Implementation source of truth is the code at `content/articles/`, `app/tutorial/`, `app/preview/`, `lib/content.ts`, `lib/content-contract.ts`, `lib/format.ts`, `lib/preview/`, `components/mdx/`, `components/articles/TutorialCover.tsx`, `keystatic.config.ts`, and `scripts/validate_articles.ts`. Frontmatter fields, category values, query code, plugin lists, component props, validator groups, and image naming live there and are not repeated here. This document records only decisions, external contracts, history, and the runbook a maintainer cannot derive from code.
 
 ## Decisions
 
-Articles are repository-owned files. Every content change requires a rebuild: non-draft routes are enumerated at build time, and public pages never read GitHub at runtime. The runtime reader keeps warn-skip as defense in depth, but `prebuild` runs the validator first so invalid content fails the build instead of vanishing silently.
+Articles are repository-owned files. Keystatic provides structured browser editing for the site's MDX blocks with GitHub sign-in, keeping Git as the content store without a separate database or custom authentication backend. Frontmatter is YAML only; alternate parser engines are rejected. Public article pages rebuild from Git without a runtime GitHub dependency. Invalid articles must fail validation before publication rather than disappear silently from the site.
 
-Drafts are unpublished, never confidential. The repository is public, so every committed draft is world-readable on GitHub while five website surfaces (article route, index, category pages, sitemap, RSS) exclude it. Never write non-public information into any article, draft or not.
+Drafts stay off the published site, but every committed draft is world-readable on GitHub. Never write non-public information into an article.
 
-MDX is trusted executable source rendered without sanitization. Only repository writers may author content. Never grant write access to untrusted authors and never render untrusted Markdown through this pipeline without a new security design (see ADR-0003 revisit triggers).
+Article authorship is restricted to trusted repository writers. Public articles and branch previews filter executable MDX constructs as defense in depth; filtering does not make arbitrary MDX safe for untrusted authors. Revisit the authoring model if the club needs untrusted contributors or confidential drafts.
 
-Two draft defaults coexist by design: hand-written files default to published, while Keystatic new entries default to draft. Publishing means a pull request from a `preview/<github-username>` branch with squash self-merge after a green Vercel build. Renaming a slug is delete-plus-create with no redirect; the old URL 404s. Rollback is Git revert or redeploy of a prior Vercel deployment.
+Two draft defaults coexist by design: hand-written files default to published, while Keystatic new entries default to draft. Editors save to `preview/<github-username>`, preview their work, and publish via a pull request with squash self-merge after a successful Vercel preview build. Direct saves to `main` were abandoned because any save could trigger a production deployment and the branch selector alone could not prevent accidental publication. Renaming a slug is delete-plus-create with no redirect; the old URL 404s. Rollback is Git revert or redeploy of a prior Vercel deployment.
 
-Article images are editor-managed: versioned sources under `assets/articles/` are tracked in Git, while generated derivatives plus the manifest are gitignored build artifacts regenerated at prebuild and dev time. The client-side branch preview at `/preview` is version-locked to the production MDX pipeline (see ADR-0006).
+The read-only browser preview lets editors review saved branch commits without waiting for a Vercel build. The repository is public, so preview needs neither editor sign-in nor a server render endpoint. The separate browser renderer must stay version-locked to production: use the same MDX compiler and plugin versions and preserve rendering parity when plugins or article components change. Preview covers use the committed original from the selected branch because a cover can change without changing its path, and the deployed manifest cannot verify a content match.
 
 Articles release under CC BY-SA 4.0. The detail route carries the license notice and structured-data license together.
 
 ## External Contracts
 
-GitHub branch protection and the Vercel build are the publication gate: `main` protection plus green-build self-merge is configured on the GitHub and Vercel side, not in this repo. Full steps live in [Technical Stack](./technical-stack.md). The `/admin` gateway page is the editor training surface.
+The green-build self-merge workflow is an editorial convention today. GitHub branch protection for `main` is planned; see [Technical Stack](./technical-stack.md#environment-and-deploy-runbook) for setup and the designated-admin bypass. The `/admin` gateway page is the editor training surface.
 
 ## History
 

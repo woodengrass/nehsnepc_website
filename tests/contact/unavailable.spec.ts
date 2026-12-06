@@ -16,7 +16,7 @@ test('missing-key: actual empty-key harness offers Email without captcha or POST
   await expect(page.locator('#shoot-request-dialog form, #shoot-request-dialog iframe')).toHaveCount(0);
   expect(contact.sdkRequests).toHaveLength(0);
   expect(contact.requests).toHaveLength(0);
-  if (info.project.name === 'desktop') await page.screenshot({ path: '.omo/evidence/contact-web3forms/task-7-missing-key.png' });
+  if (info.project.name === 'desktop') await page.screenshot({ path: '.agent/evidence/contact-web3forms/missing-key.png' });
   await page.locator('#shoot-request-dialog').getByRole('button', { name: 'Close / 關閉', exact: true }).click();
   await expect(page.locator('#shootTrigger')).toBeFocused();
   await page.locator('[aria-controls="acc-contact-body"]').click();

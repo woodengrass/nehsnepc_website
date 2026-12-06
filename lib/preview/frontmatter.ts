@@ -24,9 +24,7 @@ export type PreviewCategory = (typeof PREVIEW_CATEGORIES)[number];
 const looseSchema = z.object({
   title: z.string().min(1),
   description: z.string().min(1),
-  date: z
-    .union([z.string(), z.date()])
-    .transform((value) => (value instanceof Date ? value.toISOString().slice(0, 10) : value)),
+  date: z.string().optional(),
   updated: z
     .union([z.string(), z.date()])
     .transform((value) => (value instanceof Date ? value.toISOString().slice(0, 10) : value))
@@ -192,10 +190,11 @@ export function parsePreviewMdx(raw: string, fallbackSlug: string): PreviewParse
     record = parsed;
     for (const note of exotic) warnings.push(note);
   }
+  const date = typeof record.date === 'string' && isCalendarDate(record.date) ? record.date : undefined;
   const shaped: Record<string, unknown> = {
     title: typeof record.title === 'string' && record.title.length > 0 ? record.title : fallbackSlug,
     description: typeof record.description === 'string' ? record.description : '',
-    date: typeof record.date === 'string' && record.date.length > 0 ? record.date : '1970-01-01',
+    date,
     category: typeof record.category === 'string' ? record.category : 'basic',
     tags: Array.isArray(record.tags) ? record.tags.map(String) : [],
     draft: typeof record.draft === 'boolean' ? record.draft : false,
@@ -214,7 +213,7 @@ export function parsePreviewMdx(raw: string, fallbackSlug: string): PreviewParse
     : {
         title: fallbackSlug,
         description: '',
-        date: '1970-01-01',
+        date: undefined,
         category: 'basic',
         tags: [] as string[],
         draft: true,
@@ -228,7 +227,7 @@ export function parsePreviewMdx(raw: string, fallbackSlug: string): PreviewParse
     if (typeof record.description !== 'string' || record.description.length === 0) {
       warnings.push('缺少 description，正式建置會失敗。');
     }
-    if (!isCalendarDate(data.date)) warnings.push(`date「${String(record.date)}」不是有效 ISO 日期（YYYY-MM-DD），正式建置會失敗。`);
+    if (!date) warnings.push(`date「${String(record.date)}」不是有效 ISO 日期（YYYY-MM-DD），正式建置會失敗。`);
     if (data.updated !== undefined && !isCalendarDate(data.updated)) {
       warnings.push(`updated「${data.updated}」不是有效 ISO 日期，正式建置會失敗。`);
     }

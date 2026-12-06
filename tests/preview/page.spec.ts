@@ -1,5 +1,5 @@
 /**
- * `/preview` browser gate (ADR-0006).
+ * `/preview` browser gate.
  *
  * QUOTA CONTRACT: unauthenticated `api.github.com` allows 60 req/hr per
  * origin IP. Dozens of local runs exhaust it, and then EVERY live assertion
@@ -18,11 +18,28 @@
  * saved-commits-only honesty note. Error states (missing slug, stalled
  * connection, malformed slug) are asserted in Traditional Chinese.
  */
-import { expect, test, type Page } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 
 const EXPECTED_H2 = ['這篇文章適合誰？', '先理解一個核心觀念', '拍攝步驟', '設定參考', '延伸練習', '結語'];
 
-// Minimal stubbed article for the mobile readable-render check: no cover,
+function renderedStructure(body: Locator) {
+  return body.evaluate((element) => ({
+    headings: [...element.querySelectorAll('h2, h3, h4')].map((heading) => ({
+      tag: heading.tagName,
+      text: heading.textContent,
+      id: heading.id,
+      anchor: heading.querySelector('a')?.getAttribute('href'),
+      anchorText: heading.querySelector('a')?.textContent
+    })),
+    callouts: [...element.querySelectorAll('aside[data-type]')].map((aside) => aside.getAttribute('data-type')),
+    images: [...element.querySelectorAll('figure img')].map((img) => img.getAttribute('alt')),
+    links: [...element.querySelectorAll('a[href]')].map((link) => link.getAttribute('href')),
+    tableRows: [...element.querySelectorAll('table tr')].map((row) => row.textContent)
+  }));
+}
+
+// Minimal stubbed article for the content-rendering check: no cover,
 // no images, so the only GitHub traffic is the stubbed MDX fetch.
 const MOBILE_FIXTURE_H2 = ['夾具小節一', '夾具小節二'];
 const MOBILE_FIXTURE_MDX = [
@@ -50,11 +67,92 @@ const MOBILE_FIXTURE_MDX = [
 const STUB_PNG_B64 =
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
 
+test.beforeEach(async ({ page }, info) => {
+  if (!info.tags.includes('@live')) {
+    // Individual tests register their fixtures after this catch-all.
+    await page.route(/^https:\/\/(api\.github\.com|raw\.githubusercontent\.com)\//, (route) => route.abort());
+  }
+});
+
 test.describe('preview renders committed article like production', () => {
+  test('rendered structure matches the tutorial and article links stay readable', async ({ page, isMobile }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    const mdx = readFileSync('content/articles/example.mdx', 'utf8');
+    const bodyLinkHref = '#fixture-body-link';
+    const bodyLinkText = '一般內文連結';
+    const expectStyle = expect.configure({ soft: true, timeout: 3_000 });
+    await page.route('https://api.github.com/**/contents/content/articles/example.mdx?*', (route) =>
+      route.fulfill({
+        contentType: 'text/plain; charset=utf-8',
+        headers: { 'Access-Control-Allow-Origin': '*' },
+        body: `${mdx}\n\n[${bodyLinkText}](${bodyLinkHref})\n`
+      })
+    );
+    await page.goto('/tutorial/example');
+    const tutorialBody = page.getByRole('heading', { name: EXPECTED_H2[0], exact: true }).locator('..');
+    await expect(tutorialBody.locator('h2')).toHaveText(EXPECTED_H2);
+    const tutorial = await renderedStructure(tutorialBody);
+    for (const { id, text, anchor, anchorText } of tutorial.headings) {
+      expect(id).not.toBe('');
+      expect(anchor).toBe(`#${id}`);
+      expect(anchorText).toBe(text);
+    }
+    expect(tutorial.callouts).toHaveLength(2);
+    expect(tutorial.images).toHaveLength(1);
+    expect(tutorial.tableRows.length).toBeGreaterThan(1);
+    await expectReadableHeadingLinks(tutorialBody);
+
+    await page.goto('/preview?slug=example&branch=main');
+    const previewBody = page.locator('[data-preview-body]');
+    await expect(previewBody.locator('h2')).toHaveText(EXPECTED_H2);
+    expect(await renderedStructure(previewBody)).toEqual({
+      ...tutorial,
+      links: [...tutorial.links, bodyLinkHref]
+    });
+    await expectReadableHeadingLinks(previewBody);
+
+    const bodyLink = previewBody.getByRole('link', { name: bodyLinkText, exact: true });
+    const bodyLinkColor = await bodyLink.evaluate((link) => getComputedStyle(link).color);
+    await previewBody.locator('h2 > a').last().focus();
+    await page.keyboard.press('Tab');
+    await expect(bodyLink).toBeFocused();
+    await expectActiveLinkStyle(bodyLink, bodyLinkColor, 'body link on keyboard focus');
+    await page.keyboard.press('Shift+Tab');
+    await hoverOrTap(bodyLink);
+    await expectActiveLinkStyle(bodyLink, bodyLinkColor, 'body link on hover or tap');
+
+    async function expectReadableHeadingLinks(body: Locator) {
+      const links = body.locator('h2 > a');
+      const firstLink = links.first();
+      const normalColor = await firstLink.evaluate((link) => getComputedStyle(link).color);
+      await hoverOrTap(firstLink);
+      await expectActiveLinkStyle(firstLink, normalColor, 'heading link on hover or tap');
+
+      await firstLink.focus();
+      await page.keyboard.press('Tab');
+      const nextLink = links.nth(1);
+      await expect(nextLink).toBeFocused();
+      await expectActiveLinkStyle(nextLink, normalColor, 'heading link on keyboard focus');
+    }
+
+    async function hoverOrTap(link: Locator) {
+      if (isMobile) {
+        await link.tap();
+      } else {
+        await link.hover();
+      }
+    }
+
+    async function expectActiveLinkStyle(link: Locator, normalColor: string, interaction: string) {
+      await expectStyle(link, `${interaction} should be underlined`).toHaveCSS('text-decoration-line', 'underline');
+      await expectStyle(link, `${interaction} should keep its normal color`).toHaveCSS('color', normalColor);
+    }
+  });
+
   // LIVE-ONLY (quota-dependent): the single live happy-path test in this
   // file. Hits the real api.github.com; fails with the honest zh-TW quota
   // message (not an app bug) when the 60/hr unauthenticated quota is spent.
-  test('desktop: full structure, noindex, honesty note', async ({ page }) => {
+  test('desktop: full structure, noindex, honesty note', { tag: '@live' }, async ({ page }) => {
     await page.goto('/preview?slug=example&branch=main');
     const article = page.locator('[data-preview-article="example"]');
     await expect(article).toBeVisible({ timeout: 60_000 });
@@ -67,7 +165,7 @@ test.describe('preview renders committed article like production', () => {
     await expect(article.locator('[data-preview-body] figure').first()).toBeVisible();
     await expect(article.locator('figure.article-model')).toHaveCount(0);
 
-    // Cover: either the generated responsive image or the honest placeholder.
+    // Cover: either the committed original or the honest placeholder.
     const coverImg = article.locator('img[alt="攝影社成員在戶外觀察拍攝場景"]');
     const coverPlaceholder = article.locator('[data-preview-missing-image]');
     await expect(coverImg.or(coverPlaceholder).first()).toBeVisible();
@@ -88,10 +186,21 @@ test.describe('preview renders committed article like production', () => {
     await expect(article).toContainText('main');
   });
 
-  // STUBBED: deterministic readable-render check with zero live
-  // dependency. The LIVE desktop test above covers production parity; this
-  // one proves the route renders readably on a narrow viewport.
-  test('mobile: article renders readably', async ({ page }) => {
+  test('invalid publication date leaves the warning and article visible', { tag: '@branch-preview' }, async ({ page }) => {
+    await page.route(/\/contents\/content\/articles\//, (route) =>
+      route.fulfill({
+        contentType: 'text/plain; charset=utf-8',
+        headers: { 'Access-Control-Allow-Origin': '*' },
+        body: MOBILE_FIXTURE_MDX.replace('2026-09-02', '2026-13-01')
+      })
+    );
+    await page.goto('/preview?slug=invalid-date&branch=main');
+    await expect(page.getByRole('note', { name: 'frontmatter 檢查' })).toContainText('2026-13-01');
+    await expect(page.getByRole('heading', { name: MOBILE_FIXTURE_H2[0] })).toBeVisible();
+    await expect(page.locator('[data-preview-article] header')).not.toContainText('1970');
+  });
+
+  test('preview renders the article title and section headings without indexing', async ({ page }) => {
     await page.route(/\/contents\/content\/articles\//, (route) =>
       route.fulfill({
         status: 200,
@@ -144,8 +253,14 @@ test.describe('preview renders committed article like production', () => {
   });
 
   test('malformed slug is rejected without a network call', async ({ page }) => {
+    const githubRequests: string[] = [];
+    await page.route(/^https:\/\/(api\.github\.com|raw\.githubusercontent\.com)\//, (route) => {
+      githubRequests.push(route.request().url());
+      return route.abort();
+    });
     await page.goto('/preview?slug=Bad%20Slug!');
     await expect(page.locator('[data-preview-root] [role="alert"]')).toContainText('格式不正確', { timeout: 30_000 });
+    expect(githubRequests).toEqual([]);
   });
 });
 
@@ -192,6 +307,32 @@ test.describe('preview original fallback (states 2 and 3)', () => {
       })
     );
   }
+
+  test('same-path replacement displays the cover from the requested branch', { tag: '@branch-preview' }, async ({ page }) => {
+    await stubFixtureMdx(page);
+    await page.route(/articles\.manifest\.json$/, (route) =>
+      route.fulfill({
+        json: {
+          items: {
+            'example/cover.jpg': { widths: [640] },
+            [FIXTURE_FIGURE.replace('/images/generated/articles/', '')]: { widths: [640] }
+          }
+        }
+      })
+    );
+    await page.route(/\/contents\/assets\/articles\/example\/cover\.jpg\?ref=preview%2Fchanged-cover$/, (route) =>
+      route.fulfill({
+        contentType: 'image/png',
+        headers: { 'Access-Control-Allow-Origin': '*' },
+        body: Buffer.from(STUB_PNG_B64, 'base64')
+      })
+    );
+    await page.goto(`/preview?slug=${FIXTURE_SLUG}&branch=preview%2Fchanged-cover`);
+    const cover = page.getByRole('img', { name: '夾具封面替代文字說明' });
+    await expect(cover).toHaveAttribute('src', /^blob:/);
+    await expect.poll(() => cover.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(1);
+  });
+
   test('manifest row missing → versioned original img + badge, no placeholder', async ({ page }) => {
     await stubFixtureMdx(page);
     await stubManifestRowRemoved(page);
@@ -220,7 +361,8 @@ test.describe('preview original fallback (states 2 and 3)', () => {
     // …each with the honest unprocessed-original badge…
     const badges = article.locator('[data-preview-original-badge]');
     await expect(badges).toHaveCount(2);
-    await expect(badges.first()).toContainText('尚未產生響應式衍生檔');
+    await expect(article.locator('figure [data-preview-original-badge]')).toContainText('尚未產生響應式衍生檔');
+    await expect(article.locator(`[data-preview-original-badge="${FIXTURE_COVER}"]`)).toContainText('封面原始檔案');
     // …and no dashed placeholder anywhere on the page.
     await expect(article.locator('[data-preview-missing-image]')).toHaveCount(0);
     // Single source by definition: original imgs carry no srcset.
@@ -248,7 +390,8 @@ test.describe('preview original fallback (states 2 and 3)', () => {
     // Cover + figure both keep the honest placeholder…
     const placeholders = article.locator('[data-preview-missing-image]');
     await expect(placeholders).toHaveCount(2, { timeout: 60_000 });
-    await expect(placeholders.first()).toContainText('圖片衍生檔尚未產生');
+    await expect(article.locator('figure [data-preview-missing-image]')).toContainText('圖片衍生檔尚未產生');
+    await expect(article.locator(`[data-preview-missing-image="${FIXTURE_COVER}"]`)).toContainText('無法讀取分支封面原圖');
     await expect(article.locator('[data-preview-original-badge]')).toHaveCount(0);
   });
 });
