@@ -17,6 +17,7 @@ const frontmatterRestrictions = [
 
 const sourceFiles = '**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}';
 const previewFiles = `{lib,app}/preview/${sourceFiles}`;
+const frontmatterParser = 'lib/article-frontmatter.ts';
 const archiveScene = 'lib/archive_scene.js';
 const heavyRuntimeRestriction = {
   regex: '^(?:three|gsap|@google/model-viewer)(?:/|$)',
@@ -32,6 +33,16 @@ const localPreviewImportRestriction = {
   regex: '^(?:\\.\\.?/)+preview(?:/|$)',
   message: previewImportMessage,
 };
+function restrictDynamicImport({ regex, message }) {
+  const pattern = `/${regex.replaceAll('/', '\\x2f')}/`;
+  return {
+    selector: `ImportExpression[source.value=${pattern}], ImportExpression[source.expressions.length=0][source.quasis.0.value.cooked=${pattern}]`,
+    message,
+  };
+}
+const dynamicPreviewImport = restrictDynamicImport(previewImportRestriction);
+const dynamicLocalPreviewImport = restrictDynamicImport(localPreviewImportRestriction);
+const publicSyntaxRestrictions = [...frontmatterRestrictions, dynamicPreviewImport];
 const nodeImportMessage = 'Use browser APIs or browser-safe modules: preview code runs in the browser. See docs/posts.md.';
 
 export default defineConfig([
@@ -39,9 +50,22 @@ export default defineConfig([
   ...nextTs,
   {
     files: [sourceFiles],
-    ignores: ['lib/article-frontmatter.ts'],
+    ignores: [previewFiles, frontmatterParser],
     rules: {
-      'no-restricted-syntax': ['error', ...frontmatterRestrictions],
+      'no-restricted-syntax': ['error', ...publicSyntaxRestrictions],
+    },
+  },
+  {
+    files: [`{app,lib}/${sourceFiles}`],
+    ignores: [previewFiles, frontmatterParser],
+    rules: {
+      'no-restricted-syntax': ['error', ...publicSyntaxRestrictions, dynamicLocalPreviewImport],
+    },
+  },
+  {
+    files: [frontmatterParser],
+    rules: {
+      'no-restricted-syntax': ['error', dynamicPreviewImport, dynamicLocalPreviewImport],
     },
   },
   {
@@ -103,6 +127,7 @@ export default defineConfig([
   {
     files: [previewFiles],
     rules: {
+      'no-restricted-syntax': ['error', ...frontmatterRestrictions],
       'no-restricted-imports': ['error', {
         paths: builtinModules
           .filter((name) => !name.startsWith('node:'))
@@ -114,7 +139,7 @@ export default defineConfig([
   {
     files: [`tests/${sourceFiles}`],
     rules: {
-      'no-restricted-syntax': ['error', ...frontmatterRestrictions, {
+      'no-restricted-syntax': ['error', ...publicSyntaxRestrictions, {
         selector: [
           'CallExpression[callee.name="waitForTimeout"]',
           'CallExpression[callee.computed=false][callee.property.name="waitForTimeout"]',
