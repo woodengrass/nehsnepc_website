@@ -376,6 +376,7 @@ export default function PreviewRenderer({ slug, branch, parsed }: PreviewRendere
       <div
         data-preview-body
         className={`
+        article-heading-links
         mx-auto
         max-w-[760px]
         border-x

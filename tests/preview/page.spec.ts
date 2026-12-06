@@ -75,7 +75,8 @@ test.beforeEach(async ({ page }, info) => {
 });
 
 test.describe('preview renders committed article like production', () => {
-  test('rendered structure matches the tutorial for the same committed MDX', async ({ page }) => {
+  test('rendered structure and heading links match the tutorial for the same committed MDX', async ({ page, isMobile }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
     const mdx = readFileSync('content/articles/example.mdx', 'utf8');
     await page.route('https://api.github.com/**/contents/content/articles/example.mdx?*', (route) =>
       route.fulfill({
@@ -96,11 +97,34 @@ test.describe('preview renders committed article like production', () => {
     expect(tutorial.callouts).toHaveLength(2);
     expect(tutorial.images).toHaveLength(1);
     expect(tutorial.tableRows.length).toBeGreaterThan(1);
+    await expectReadableHeadingLinks(tutorialBody);
 
     await page.goto('/preview?slug=example&branch=main');
     const previewBody = page.locator('[data-preview-body]');
     await expect(previewBody.locator('h2')).toHaveText(EXPECTED_H2);
     expect(await renderedStructure(previewBody)).toEqual(tutorial);
+    await expectReadableHeadingLinks(previewBody);
+
+    async function expectReadableHeadingLinks(body: Locator) {
+      const expectStyle = expect.configure({ soft: true, timeout: 3_000 });
+      const links = body.locator('h2 > a');
+      const firstLink = links.first();
+      const normalColor = await firstLink.evaluate((link) => getComputedStyle(link).color);
+      if (isMobile) {
+        await firstLink.tap();
+      } else {
+        await firstLink.hover();
+      }
+      await expectStyle(firstLink, 'heading link should keep its normal color on hover or tap').toHaveCSS('color', normalColor);
+      await expectStyle(firstLink).toHaveCSS('text-decoration-line', 'underline');
+
+      await firstLink.focus();
+      await page.keyboard.press('Tab');
+      const nextLink = links.nth(1);
+      await expect(nextLink).toBeFocused();
+      await expectStyle(nextLink, 'heading link should keep its normal color on keyboard focus').toHaveCSS('color', normalColor);
+      await expectStyle(nextLink).toHaveCSS('text-decoration-line', 'underline');
+    }
   });
 
   // LIVE-ONLY (quota-dependent): the single live happy-path test in this

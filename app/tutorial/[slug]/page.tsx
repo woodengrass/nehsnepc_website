@@ -208,6 +208,7 @@ export default async function ArticlePage({ params }: { params: Promise<{ slug: 
       ) : null}
 
       <div className={`
+        article-heading-links
         mx-auto
         max-w-[760px]
         border-x
