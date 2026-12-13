@@ -10,7 +10,7 @@
     "dev": "node scripts/dev_with_article_images.mjs",
     "admin:dev": "node scripts/dev_with_article_images.mjs --admin",
     "lint": "eslint . --max-warnings 0",
-    "check": "pnpm lint && NEXT_PUBLIC_WEB3FORMS_ACCESS_KEY= pnpm build && CONTACT_UNCONFIGURED=1 pnpm test:contact:production && pnpm test:content && pnpm test:admin && pnpm test:contact && pnpm test:preview",
+    "check": "pnpm lint && NEXT_PUBLIC_WEB3FORMS_ACCESS_KEY= pnpm build && CONTACT_UNCONFIGURED=1 pnpm test:contact:production && pnpm test:content && pnpm test:admin && pnpm test:contact && pnpm test:preview && pnpm test:about",
     "build": "pnpm build:prepare && next build",
     "build:prepare": "pnpm content:validate && pnpm images:articles --published-only",
     "content:validate": "tsx scripts/validate_articles.ts",
@@ -28,7 +28,8 @@
     "test:contact:browser": "playwright test -c playwright.contact.config.ts",
     "test:contact:no-key": "playwright test -c playwright.contact.unconfigured.config.ts",
     "test:contact": "pnpm test:contact:unit && pnpm test:contact:browser && pnpm test:contact:no-key",
-    "test:contact:production": "playwright test -c playwright.contact.production.config.ts"
+    "test:contact:production": "playwright test -c playwright.contact.production.config.ts",
+    "test:about": "playwright test -c playwright.about.config.ts"
   },
   "dependencies": {
     "@google/model-viewer": "^4.4.0",

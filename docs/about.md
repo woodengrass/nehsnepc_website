@@ -8,19 +8,19 @@ The route progressively enhances server-rendered content and must always retain 
 
 Scrolling stays locked until focus completes, but only when the JS controller validates and activates. Without JS, before hydration, or when validation returns early, no lock applies and the fallback remains scrollable.
 
-GSAP and Three.js load only for motion-allowed sessions behind the focus gate; reduced-motion users never download them and get ordinary full-height DOM panels instead. The same static path handles GSAP import failure and WebGL context loss. No WebGL context restoration is attempted.
+The first focus adjustment starts loading GSAP and Three.js on motion-allowed sessions; the scene itself is built only after focus completes. Until the scene is ready, the DOM story remains readable in normal flow. If a reader reaches it before the scene is ready, the visit continues in the DOM to avoid replacing what they are reading. Reduced motion, failed initialization and WebGL context loss also use this path; an active 3D session hands off to the corresponding station or afterword. No WebGL context restoration is attempted.
 
-Station articles stay in the accessibility tree in DOM order after 3D initialization (clipped boxes, never `display: none`), while canvases stay decorative. Any redesign must preserve a complete semantic narrative independent of canvas output.
+The heading, station articles and afterword stay in the accessibility tree in reading order; canvases stay decorative. The real afterword projects into the scene as the camera approaches and then resumes normal document flow so its links remain reachable at any viewport height. Only the manual focus gate temporarily removes those links from keyboard tab order.
 
-Texture loading overlaps initialization and prefers AVIF with WebP retry, but scene construction still waits for unlock or meaningful story progress.
+Scene photo textures prefer AVIF with WebP retry. Only the portal and main station photos are required before the scene can open; satellites load afterward, and the afterword logo is an independent DOM image. Rendering sleeps once camera and pointer motion settle and wakes for input, resize or new textures.
 
 ## External Contracts
 
-Visitor coordinates come from an automatic `https://ipwho.is/` lookup after load, with fallback text on failure. There is no consent gate. That is a third-party privacy and availability dependency: review it whenever location behavior changes.
+The desktop focus HUD shows coordinates from an automatic `https://ipwho.is/` lookup after load, with fallback text on failure. There is no consent gate. The lookup is skipped on mobile and when reduced motion hides the HUD. That is a third-party privacy and availability dependency: review it whenever location behavior changes.
 
 ## History
 
-Station copy and image mapping centralized into `lib/about_content.ts` with separate canvas strings and DOM phrase spans so mobile lines wrap only between meaningful CJK units. The About scroll lock and archive state cleanup were hardened for React Strict Mode double-mount and bfcache (`pagehide.persisted` preserves the scene).
+Station copy and image mapping were centralized in `lib/about_content.ts`. The DOM and station textures share phrase breaks so mobile lines wrap only between meaningful CJK units. The About scroll lock and archive state cleanup were hardened for React Strict Mode double-mount and bfcache (`pagehide.persisted` preserves the scene).
 
 ## Runbook
 
