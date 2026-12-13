@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import FilmStrip from './FilmStrip';
 
 const HOME_LINKS = [
   {
@@ -29,117 +30,6 @@ const HOME_LINKS = [
     localized: '與我們聯絡',
     description: '委託拍攝、合作或是其他聯絡我們的需求'
   }
-] as const;
-
-const FILM_FRAMES = [
-  `
-    h-full
-    w-full
-    object-cover
-    object-[10%_60%]
-    grayscale-[0.88]
-    contrast-[1.12]
-    brightness-[0.82]
-  `,
-  `
-    h-full
-    w-full
-    object-cover
-    object-[34%_57%]
-    grayscale-[0.88]
-    contrast-[1.12]
-    brightness-[0.82]
-  `,
-  `
-    h-full
-    w-full
-    object-cover
-    object-[57%_62%]
-    grayscale-[0.88]
-    contrast-[1.12]
-    brightness-[0.82]
-  `,
-  `
-    h-full
-    w-full
-    object-cover
-    object-[78%_55%]
-    grayscale-[0.88]
-    contrast-[1.12]
-    brightness-[0.82]
-  `,
-  `
-    h-full
-    w-full
-    object-cover
-    object-[96%_60%]
-    grayscale-[0.88]
-    contrast-[1.12]
-    brightness-[0.82]
-  `,
-  `
-    h-full
-    w-full
-    object-cover
-    object-[10%_60%]
-    grayscale-[0.88]
-    contrast-[1.12]
-    brightness-[0.82]
-  `,
-  `
-    h-full
-    w-full
-    object-cover
-    object-[34%_57%]
-    grayscale-[0.88]
-    contrast-[1.12]
-    brightness-[0.82]
-  `,
-  `
-    h-full
-    w-full
-    object-cover
-    object-[57%_62%]
-    grayscale-[0.88]
-    contrast-[1.12]
-    brightness-[0.82]
-  `,
-  `
-    h-full
-    w-full
-    object-cover
-    object-[78%_55%]
-    grayscale-[0.88]
-    contrast-[1.12]
-    brightness-[0.82]
-  `,
-  `
-    h-full
-    w-full
-    object-cover
-    object-[96%_60%]
-    grayscale-[0.88]
-    contrast-[1.12]
-    brightness-[0.82]
-  `,
-  `
-    h-full
-    w-full
-    object-cover
-    object-[10%_60%]
-    grayscale-[0.88]
-    contrast-[1.12]
-    brightness-[0.82]
-  `,
-  `
-    h-full
-    w-full
-    object-cover
-    object-[34%_57%]
-    grayscale-[0.88]
-    contrast-[1.12]
-    brightness-[0.82]
-  `
 ] as const;
 
 export default function Hero() {
@@ -186,7 +76,7 @@ export default function Hero() {
           border-t
           border-l
           border-[var(--color-red)]
-          max-[767px]:top-28
+          max-[767px]:top-[clamp(88px,14svh,112px)]
           max-[767px]:h-10
           max-[767px]:w-10
         `} aria-hidden="true" />
@@ -199,8 +89,9 @@ export default function Hero() {
           tracking-[0.16em]
           text-[var(--color-muted)]
           uppercase
-          max-[767px]:top-6
+          max-[767px]:top-[24px]
           max-[767px]:left-[var(--page-pad)]
+          max-[767px]:text-[10px]
         `} aria-hidden="true">
           N24°48′ / E120°58′
         </div>
@@ -230,10 +121,10 @@ export default function Hero() {
           tracking-[-0.06em]
           text-transparent
           [-webkit-text-stroke:1.5px_rgba(10,10,10,0.24)]
-          max-[767px]:top-[18%]
+          max-[767px]:top-[clamp(85px,16svh,146px)]
           max-[767px]:left-2
           max-[767px]:whitespace-normal
-          max-[767px]:text-[clamp(3.8rem,18vw,5.8rem)]
+          max-[767px]:text-[clamp(48px,17vw,92px)]
           max-[767px]:leading-[0.82]
           max-[767px]:tracking-[-0.1em]
           max-[767px]:[-webkit-text-stroke:1.25px_rgba(10,10,10,0.2)]
@@ -311,138 +202,7 @@ export default function Hero() {
           </h1>
         </div>
 
-        <div className={`
-          contents
-          max-[767px]:relative
-          max-[767px]:order-first
-          max-[767px]:-mx-[var(--page-pad)]
-          max-[767px]:block
-          max-[767px]:h-[clamp(240px,calc(100svh_-_318px),450px)]
-          max-[767px]:w-[calc(100%_+_2_*_var(--page-pad))]
-          max-[767px]:overflow-clip
-        `} aria-hidden="true">
-        <div className={`
-          pointer-events-none
-          absolute
-          -top-[5%]
-          right-[calc(clamp(-4rem,-2vw,-1rem)_+_2.5rem)]
-          z-[2]
-          w-[clamp(16rem,25vw,27rem)]
-          rotate-[3.5deg]
-          bg-[#101010]
-          px-[2.2rem]
-          py-12
-          text-[#ece9df]
-          max-[980px]:right-[calc(-6rem_+_15px)]
-          max-[980px]:w-96
-          max-[767px]:top-[clamp(44px,8svh,65px)]
-          max-[767px]:right-[calc(-5.5rem_+_15px)]
-          max-[767px]:w-68
-          max-[767px]:rotate-7
-          max-[767px]:px-[1.7rem]
-          max-[767px]:py-[2.4rem]
-        `} aria-hidden="true">
-          <span className={`
-            absolute
-            inset-y-0
-            left-[0.55rem]
-            w-[1.1rem]
-            bg-[repeating-linear-gradient(180deg,transparent_0_1.25rem,var(--color-bg)_1.25rem_2rem,transparent_2rem_3.25rem)]
-            max-[767px]:left-[0.35rem]
-            max-[767px]:w-[0.8rem]
-          `} />
-          <span className={`
-            absolute
-            inset-y-0
-            right-[0.55rem]
-            w-[1.1rem]
-            bg-[repeating-linear-gradient(180deg,transparent_0_1.25rem,var(--color-bg)_1.25rem_2rem,transparent_2rem_3.25rem)]
-            max-[767px]:right-[0.35rem]
-            max-[767px]:w-[0.8rem]
-          `} />
-          <span className={`
-            absolute
-            top-[1.05rem]
-            left-[2.2rem]
-            z-[2]
-            text-[0.48rem]
-            tracking-[0.17em]
-            max-[767px]:left-[1.7rem]
-          `}>
-            NEPC · 400
-          </span>
-          <div className={`
-            grid
-            gap-[0.6rem]
-            max-[767px]:gap-[0.4rem]
-          `}>
-            {FILM_FRAMES.map((position, index) => (
-              <picture
-                className={index === 2 ? `
-                  relative
-                  block
-                  translate-x-[3px]
-                  rotate-[0.7deg]
-                  aspect-[3/2]
-                  overflow-hidden
-                  border
-                  border-white/40
-                  bg-[#272727]
-                  shadow-[0.35rem_0.35rem_0_rgba(0,0,0,0.28)]
-                  ${index >= 2 ? 'max-[767px]:hidden film-short:hidden' : ''}
-                  ${index >= 3 ? 'film-phone:hidden' : ''}
-                  ${index >= 6 ? 'film-medium:hidden' : ''}
-                  ${index >= 8 ? 'film-tall:hidden' : ''}
-                ` : `
-                  relative
-                  block
-                  aspect-[3/2]
-                  overflow-hidden
-                  border
-                  border-white/40
-                  bg-[#272727]
-                  ${index >= 2 ? 'max-[767px]:hidden film-short:hidden' : ''}
-                  ${index >= 3 ? 'film-phone:hidden' : ''}
-                  ${index >= 6 ? 'film-medium:hidden' : ''}
-                  ${index >= 8 ? 'film-tall:hidden' : ''}
-                `}
-                key={`${position}-${index}`}
-              >
-                <source
-                  type="image/avif"
-                  srcSet="/images/generated/hero-640.avif 640w, /images/generated/hero-1280.avif 1280w"
-                  sizes="(max-width: 767px) 45vw, 18vw"
-                />
-                <source
-                  type="image/webp"
-                  srcSet="/images/generated/hero-640.webp 640w, /images/generated/hero-1280.webp 1280w"
-                  sizes="(max-width: 767px) 45vw, 18vw"
-                />
-                <img
-                  className={position}
-                  src="/images/generated/hero-1280.webp"
-                  alt=""
-                  loading={index < 2 ? 'eager' : 'lazy'}
-                  decoding="async"
-                  fetchPriority={index === 0 ? 'high' : 'auto'}
-                />
-              </picture>
-            ))}
-          </div>
-          <span className={`
-            absolute
-            right-[0.65rem]
-            bottom-4
-            z-[2]
-            text-[0.48rem]
-            leading-[2]
-            tracking-[0.17em]
-            [writing-mode:vertical-rl]
-          `}>
-            01A<br />05A
-          </span>
-        </div>
-        </div>
+        <FilmStrip />
 
         <a className={`
           relative
@@ -521,7 +281,6 @@ export default function Hero() {
         `} aria-label="網站主要內容">
           {HOME_LINKS.map((item) => (
             <Link className={`
-              @container
               grid
               min-h-[clamp(9rem,13vw,13rem)]
               grid-cols-[1fr_minmax(0,5fr)_minmax(0,3fr)_auto]
@@ -557,15 +316,20 @@ export default function Hero() {
                 {item.index}
               </span>
               <span className={`
-                text-[min(clamp(3.5rem,8vw,8.5rem),14cqi)]
-                leading-[0.85]
-                tracking-[-0.055em]
-                [overflow-wrap:anywhere]
+                @container
                 max-[767px]:col-start-2
                 max-[767px]:row-start-1
-                max-[767px]:text-[min(clamp(3.4rem,18vw,5.4rem),20cqi)]
               `}>
-                {item.title}
+                <span className={`
+                  block
+                  text-[min(clamp(3.5rem,8vw,8.5rem),25cqi)]
+                  leading-[0.85]
+                  tracking-[-0.055em]
+                  [overflow-wrap:anywhere]
+                  max-[767px]:text-[min(clamp(3.4rem,18vw,5.4rem),25cqi)]
+                `}>
+                  {item.title}
+                </span>
               </span>
               <span className={`
                 flex
