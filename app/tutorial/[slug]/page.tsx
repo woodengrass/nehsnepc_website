@@ -8,6 +8,7 @@ import { mdxComponents } from '@/components/mdx';
 import ArticleProse from '@/components/articles/ArticleProse';
 import ReadingProgress from '@/components/articles/ReadingProgress';
 import TutorialCover from '@/components/articles/TutorialCover';
+import { ARTICLE_LICENSE, ARTICLE_LICENSE_NOTICE } from '@/lib/article-license';
 import { articleMdxOptions } from '@/lib/article-mdx-options';
 import { getAdjacentArticles, getAllArticles, getArticle, getCategory } from '@/lib/content';
 import { formatDate } from '@/lib/format';
@@ -272,25 +273,27 @@ export default async function ArticlePage({ params }: { params: Promise<{ slug: 
           tracking-[0.04em]
           text-[var(--color-muted)]
         `}>
-          本文以創用 CC 姓名標示-相同方式分享 4.0 授權釋出，歡迎分享與改作，需標示出處並以相同授權釋出。
+          {ARTICLE_LICENSE_NOTICE}
           <a
-            href="https://creativecommons.org/licenses/by-sa/4.0/deed.zh-hant"
+            href={ARTICLE_LICENSE.summaryUrl}
             target="_blank"
             rel="noopener noreferrer"
             className={`
               ml-2
+              whitespace-nowrap
               underline
               underline-offset-4
             `}
           >
-            授權全文
+            授權摘要
           </a>
-          <Link href="/licensing" className={`
+          <Link href="/licensing#articles" className={`
             ml-4
+            whitespace-nowrap
             underline
             underline-offset-4
           `}>
-            全站授權方式
+            文章授權方式
           </Link>
         </p>
       </footer>

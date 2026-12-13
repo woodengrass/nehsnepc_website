@@ -14,7 +14,7 @@ Two draft defaults coexist by design: hand-written files default to published, w
 
 The read-only browser preview lets editors review saved branch commits without waiting for a Vercel build. The Keystatic **Preview** action opens that article on the current GitHub branch; in local storage mode it opens the local article route. Neither action includes unsaved edits. The repository is public, so branch preview needs neither editor sign-in nor a server render endpoint. The separate browser renderer must stay version-locked to production: use the same MDX compiler and plugin versions and preserve rendering parity when plugins or article components change. Preview covers use the committed original from the selected branch because a cover can change without changing its path, and the deployed manifest cannot verify a content match. Optimized GLBs come from the deployed site; use a deployment of the branch to review new or changed models.
 
-Articles release under CC BY-SA 4.0. The detail route carries the license notice and structured-data license together. Per-article license overrides and other unknown frontmatter keys fail the build and show a branch-preview warning.
+Article text in every category is released under CC BY-SA 4.0. Covers and inline images follow their own licenses; see [LICENSING.md](../LICENSING.md). The detail route carries the text license notice and structured-data license together. Per-article license overrides and other unknown frontmatter keys fail the build and show a branch-preview warning.
 
 Figure and Markdown uploads use the same source and responsive derivative pipeline. The generator measures dimensions after accounting for phone-photo orientation, so officers do not enter dimensions and browsers can reserve space before the image loads.
 
@@ -24,7 +24,7 @@ GitHub protects `main`: a pull request and a passing `Project checks` job are re
 
 ## History
 
-Legacy article media paths were fully migrated to managed `/images/generated/articles/<slug>/` paths; every legacy path now fails validation. The two earliest articles reuse club originals byte-identically (see `LICENSING.md`).
+Legacy article media paths were fully migrated to managed `/images/generated/articles/<slug>/` paths; every legacy path now fails validation. The migration copied club originals byte for byte (see [LICENSING.md](../LICENSING.md)).
 
 ## Runbook
 

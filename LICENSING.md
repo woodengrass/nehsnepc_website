@@ -1,58 +1,48 @@
 # Licensing
 
-This repository mixes materials under different licenses. The MIT `LICENSE`
-covers **source code only**. Everything else follows the map below. When in
-doubt, the more restrictive license wins.
+This repository mixes materials under different licenses. Apply the license
+for each material separately: article text and the photos that accompany it
+have separate reuse terms.
 
 ## Source code — MIT
 
-All code (TypeScript, JavaScript, TSX, CSS, scripts, configuration) is released
-under the MIT License in [`LICENSE`](./LICENSE),
+The site's own source code (TypeScript, JavaScript, TSX, CSS, scripts and
+configuration) is released under the MIT License in [`LICENSE`](./LICENSE),
 Copyright (c) 2026 NEHS Photography Club.
+Third-party fonts and libraries retain their own licenses.
 
-## Photographs — all rights reserved, except Unsplash
+## Photos and graphics
 
-All photographs taken by the club (`assets/sources/hero-1.jpg`,
-`assets/sources/contact-bg.jpg`, `assets/sources/exposure-calculator.png`,
-`assets/sources/logo.png`, About satellite sources `01`–`05`, and inline
-article images) are © NEHS Photography Club, **all rights reserved**. Do not
-reuse without permission.
+Club photographs, including article covers and inline photos taken by the
+club, the club logo and other club-made graphics are © NEHS Photography Club,
+**all rights reserved**. [Contact the club](https://nehsnepc.com/contact) for
+permission to reuse them.
 
-The five About satellite sources `06`–`10` are third-party works downloaded
-from Unsplash and used under the [Unsplash License](https://unsplash.com/license)
-(free to use, including commercially; attribution given voluntarily here).
-Photo-page links below are derived from the source filenames:
-
-| About satellite | Source file | Photographer | Photo page |
-| --- | --- | --- | --- |
-| `about-satellite-06-640` | `andre-benz-PpsgIw3iWZ4-unsplash.jpg` | Andre Benz | https://unsplash.com/photos/PpsgIw3iWZ4 |
-| `about-satellite-07-640` | `blake-verdoorn-cssvEZacHvQ-unsplash.jpg` | Blake Verdoorn | https://unsplash.com/photos/cssvEZacHvQ |
-| `about-satellite-08-640` | `kazuend-2KXEb_8G5vo-unsplash.jpg` | Kazuend | https://unsplash.com/photos/2KXEb_8G5vo |
-| `about-satellite-09-640` | `laura-smetsers-St08jKkPVHw-unsplash.jpg` | Laura Smetsers | https://unsplash.com/photos/St08jKkPVHw |
-| `about-satellite-10-640` | `wan-san-yip-tLK02oHjT8c-unsplash.jpg` | Wan San Yip | https://unsplash.com/photos/tLK02oHjT8c |
+Third-party photos follow their source licenses. The credited photos on the
+About page are used under the [Unsplash License](https://unsplash.com/license).
+See the [licensing page](https://nehsnepc.com/licensing) for photographer
+credits and photo-page links, maintained in
+[`lib/unsplash-credits.js`](./lib/unsplash-credits.js).
 
 Original sources live under versioned `assets/sources/` and
 `assets/satellites/` directories. Generated derivatives under `public/images/generated/` inherit the
 license of their source image.
 
-## Article images — club originals plus migrated bytes
+## Article images
 
-Versioned article sources under `assets/articles/<slug>/` are © NEHS
-Photography Club, all rights reserved, exactly like the sources above:
+Versioned club originals under `assets/articles/<slug>/` are © NEHS
+Photography Club, all rights reserved. Neither covers nor inline images
+are included in the article text's Creative Commons license:
 
 - `cover.<ext>` files are per-article cover originals (the Keystatic cover
   field forces the `<fieldKey>.<ext>` name by design).
 - `<uuid>-<basename><ext>` files are Figure originals (uuid-collision-safe
   editor naming; see `lib/keystatic/image-naming.ts`).
 
-Relationship to `assets/sources/` photos: the two shipped articles were
-migrated from the club originals, not re-licensed. Their versioned sources are
-SHA-256 byte-identical copies — both covers equal `assets/sources/hero-1.jpg`
-and both Figure originals equal `assets/sources/contact-bg.jpg` — so the
-`assets/articles/` files carry the same © NEHS Photography Club,
-all-rights-reserved ownership as the `assets/sources/` files they were copied
-from. No new license was created by the migration; no third-party bytes are
-involved.
+History: the original article-image migration copied the club's
+`assets/sources/hero-1.jpg` and `assets/sources/contact-bg.jpg` byte for byte
+into cover and Figure sources, respectively. The migration did not change
+their licensing. This describes the migration, not the current image inventory.
 
 Generated article derivatives under `public/images/generated/articles/` plus
 the manifest `public/images/generated/articles.manifest.json` are unlicensed
@@ -61,9 +51,12 @@ by build preparation (`pnpm images:articles`) and the dev watcher from the track
 sources above, and must never be copied out as standalone assets. Treat them
 like compiled output — the sources are the owned originals.
 
-## Tutorial articles — CC BY-SA 4.0
+## Article text — CC BY-SA 4.0
 
-All articles in `content/articles/*.mdx` are released under
-[Creative Commons Attribution-ShareAlike 4.0 International](https://creativecommons.org/licenses/by-sa/4.0/deed.zh-hant)
-(CC BY-SA 4.0). You may share and adapt them with attribution, under the same
-license. Each article page states its license and carries it in structured data.
+The text of all articles in `content/articles/*.mdx`, including club news, is
+released under [Creative Commons Attribution-ShareAlike 4.0 International](https://creativecommons.org/licenses/by-sa/4.0/).
+You may share and adapt it, including commercially, if you credit the author
+and source, link to the license, and indicate changes. If you distribute an
+adaptation, release it under the same license. See the
+[license summary](https://creativecommons.org/licenses/by-sa/4.0/deed.zh-hant)
+and [legal code](https://creativecommons.org/licenses/by-sa/4.0/legalcode.zh-hant).
