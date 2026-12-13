@@ -20,7 +20,7 @@ export function generateStaticParams() {
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
   const { slug } = await params;
   const article = getArticle(slug);
-  if (!article) return {};
+  if (!article) notFound();
   const images = article.cover ? [{ url: article.cover, alt: article.coverAlt ?? article.title }] : [DEFAULT_OG_IMAGE];
   return {
     title: article.title,
