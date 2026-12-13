@@ -4,11 +4,11 @@ Implementation source of truth is the code at `components/mdx/Model3D.tsx`, `com
 
 ## Decisions
 
-The runtime stays out of shared bundles and begins loading only near a model. Neither `<model-viewer>` nor its runtime renders before first intersection. That gating is the whole performance strategy: there are no responsive model variants and no automated asset budgets, so every embed costs full browser CPU, memory, and GPU, multiplied per instance.
+The runtime stays out of shared bundles and begins loading only near a model, after a WebGL 2 capability check. There are no responsive model variants or enforced asset budgets, so every interactive embed incurs browser CPU, memory, and GPU costs.
 
-The optional poster is a separate decorative overlay, not the viewer-native poster attribute, and it stays present on load failure. Always ship a meaningful model description and a useful poster or fallback strategy for production exhibits. Do not enable continuous rotation without reduced-motion behavior.
+The optional poster stays present while loading and when the viewer cannot render. Always ship a meaningful model description and preferably a useful poster. Reduced-motion mode disables both author-requested rotation and the viewer's animated interaction prompt while retaining manual controls.
 
-Repository MDX is trusted: the component accepts arbitrary model URLs without sanitization. Same-origin `/models/opt/` references are the convention. External origins introduce CORS, tracking, reliability, and CSP concerns.
+Repository MDX is trusted. Publication validation and branch previews both require optimized GLBs under `/models/opt/`. Previews use the deployed site's optimized models, which may differ from the files on the selected branch.
 
 ## History
 

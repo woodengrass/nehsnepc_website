@@ -3,6 +3,8 @@ import path from 'node:path';
 
 import { z } from 'zod';
 
+export { MODEL_PREFIX, MODEL_EXT, isAllowedModelPath } from './article-media-contract';
+
 /**
  * Centralized article contract.
  *
@@ -51,12 +53,7 @@ export function getCategory(id: string) {
 /** Public-path prefix accepted for managed article covers / inline images. */
 export const COVER_PREFIXES = ['/images/generated/articles/'] as const;
 
-/** Public-path prefix accepted for optimized GLB models. */
-export const MODEL_PREFIX = '/models/opt/';
-
 export const IMAGE_EXTS = ['.jpg', '.jpeg', '.png', '.webp', '.avif'] as const;
-
-export const MODEL_EXT = '.glb' as const;
 
 /** Minimum meaningful alt-text length (trimmed). */
 export const MIN_ALT_LENGTH = 4;
@@ -94,11 +91,6 @@ export function isAllowedCoverPath(value: string): boolean {
   const prefixed = (COVER_PREFIXES as readonly string[]).some((prefix) => value.startsWith(prefix));
   if (!prefixed) return false;
   return hasImageExt(value);
-}
-
-export function isAllowedModelPath(value: string): boolean {
-  if (!value.startsWith(MODEL_PREFIX)) return false;
-  return value.toLowerCase().endsWith(MODEL_EXT);
 }
 
 // ---------------------------------------------------------------------------
