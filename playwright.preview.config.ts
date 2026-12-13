@@ -10,7 +10,7 @@ const BASE_URL = `http://localhost:${PORT}`;
 
 export default defineConfig({
   testDir: './tests',
-  testMatch: ['**/preview/page.spec.ts', '**/tools/exposure-calculator.spec.ts'],
+  testMatch: ['**/preview/page.spec.ts', '**/tools/exposure-calculator.spec.ts', '**/content/tutorial-listing.spec.ts'],
   timeout: 180_000,
   expect: { timeout: 30_000 },
   fullyParallel: false,
@@ -19,7 +19,7 @@ export default defineConfig({
   reporter: [['list'], ['json', { outputFile: '.agent/evidence/preview-branch/preview-page-report.json' }]],
   projects: [
     { name: 'desktop', use: { ...devices['Desktop Chrome'], viewport: { width: 1280, height: 900 } } },
-    { name: 'mobile', use: { ...devices['Pixel 7'], viewport: { width: 390, height: 844 } } }
+    { name: 'mobile', testIgnore: '**/content/tutorial-listing.spec.ts', use: { ...devices['Pixel 7'], viewport: { width: 390, height: 844 } } }
   ],
   webServer: {
     command: `node scripts/dev_with_article_images.mjs --port ${PORT}`,
