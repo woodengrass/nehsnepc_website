@@ -10,7 +10,7 @@ const BASE_URL = `http://localhost:${PORT}`;
 
 export default defineConfig({
   testDir: './tests',
-  testMatch: ['**/preview/page.spec.ts', '**/tools/exposure-calculator.spec.ts'],
+  testMatch: ['**/preview/page.spec.ts', '**/tools/exposure-calculator.spec.ts', '**/home/index.spec.ts'],
   timeout: 180_000,
   expect: { timeout: 30_000 },
   fullyParallel: false,
