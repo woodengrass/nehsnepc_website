@@ -162,7 +162,9 @@ The goal is to minimize unnecessary complexity.
 - `pnpm admin:dev` — run the dev server with Keystatic local editing on `127.0.0.1`
 - `pnpm build` — validate articles, generate their images, then run the production Next.js build with TypeScript validation
 - `pnpm lint` — run ESLint with the Next.js Core Web Vitals and TypeScript presets
-- `pnpm check` — run all offline checks; install Chromium first with `pnpm exec playwright install chromium`
+- `pnpm check` — run lint, build, and offline behavioral checks; install Chromium first with `pnpm exec playwright install chromium`
+- `bash scripts/test_golden.sh` — compare the production site to its accepted screenshots in Docker, using the same Linux/amd64 Playwright image as CI.
+- `bash scripts/test_golden.sh --update-snapshots=all` — deliberately refresh `tests/golden/` after approval; review the image diff and include `Spec-change:` in the commit message. Append `--grep 'name'` to limit the update.
 - `gh pr checks <n> --watch` — wait for pull request checks on GitHub
 - `pnpm start` — serve production build
 - `pnpm content:validate` — validate repository articles against the content contract
