@@ -53,9 +53,11 @@ test('Space opens the focused navigation button and focus input leaves the open 
   await page.keyboard.press('Tab');
   await expect.soft(menu).toBeFocused({ timeout: 1000 });
   await menu.press('Space');
-  await expect(page.getByRole('navigation', { name: 'Mobile navigation' })).toBeVisible();
+  const navigation = page.getByRole('navigation', { name: '網站主要導覽', exact: true });
+  await expect(navigation).toBeVisible();
   await page.keyboard.press('PageDown');
   await page.mouse.wheel(0, 2000);
+  await expect(navigation).toBeVisible();
   await expect(page.locator('body')).toHaveClass(/\bis-focus-locked\b/);
   await expect(page.locator('#focusReading')).toHaveText(reading ?? '');
 });
