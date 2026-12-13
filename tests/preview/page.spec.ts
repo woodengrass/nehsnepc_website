@@ -21,7 +21,6 @@
 import { readFileSync } from 'node:fs';
 import { Document, NodeIO } from '@gltf-transform/core';
 import { expect, test, type Locator, type Page, type Route } from '@playwright/test';
-import { BoxGeometry } from 'three';
 
 const EXPECTED_H2 = ['這篇文章適合誰？', '先理解一個核心觀念', '拍攝步驟', '設定參考', '延伸練習', '結語'];
 
@@ -92,16 +91,16 @@ async function submitArticle(page: Page, slug: string) {
 }
 
 async function makeGlb() {
-  const geometry = new BoxGeometry(2, 1, 0.75);
   const document = new Document();
   const buffer = document.createBuffer();
+  // A tetrahedron is enough to exercise the real loader and renderer.
+  const positions = new Float32Array([-1, -1, 1, 1, -1, 1, 0, 1, 0, 0, -1, -1]);
+  const faces = new Uint16Array([0, 1, 2, 1, 3, 2, 3, 0, 2, 0, 3, 1]);
   const primitive = document.createPrimitive()
     .setAttribute('POSITION', document.createAccessor().setType('VEC3')
-      .setArray(new Float32Array(geometry.getAttribute('position').array)).setBuffer(buffer))
-    .setAttribute('NORMAL', document.createAccessor().setType('VEC3')
-      .setArray(new Float32Array(geometry.getAttribute('normal').array)).setBuffer(buffer))
+      .setArray(positions).setBuffer(buffer))
     .setIndices(document.createAccessor().setType('SCALAR')
-      .setArray(new Uint16Array(geometry.getIndex()!.array)).setBuffer(buffer));
+      .setArray(faces).setBuffer(buffer));
   document.createScene().addChild(document.createNode().setMesh(document.createMesh().addPrimitive(primitive)));
   return Buffer.from(await new NodeIO().writeBinary(document));
 }
@@ -154,7 +153,7 @@ test.describe('branch preview submissions', () => {
       resolve();
     }
     await expect(page.locator('[data-preview-article]')).toHaveAttribute('data-preview-article', 'newer');
-    await expect(page.getByRole('alert')).not.toContainText('逾時');
+    await expect(page.getByRole('alert').filter({ hasText: '逾時' })).toHaveCount(0);
   });
 
   test('a distant original waits until nearby', async ({ page }) => {
@@ -172,10 +171,8 @@ test.describe('branch preview submissions', () => {
     await expect(figure).toBeAttached();
     await expect(figure).not.toBeInViewport();
     // Confirm no original request after the distant figure has rendered.
-    await expect.poll(async () => {
-      await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-      return requests;
-    }).toEqual([]);
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    expect(requests).toEqual([]);
     await figure.scrollIntoViewIfNeeded();
     await expect(figure.getByRole('img', { name: '分支原圖' })).toHaveAttribute('src', /^blob:/);
     expect(requests).toHaveLength(1);
@@ -231,21 +228,21 @@ test.describe('preview Model3D', () => {
       expect(await page.evaluate(() => Boolean(customElements.get('model-viewer')))).toBe(false);
       expect(requests).toBe(0);
       await figure.scrollIntoViewIfNeeded();
-      await expect(figure.getByRole('status')).toContainText('3D 預覽載入中', { timeout: 7_000 });
+      await expect(figure.getByRole('status').filter({ hasText: '3D 預覽載入中' })).toBeVisible({ timeout: 7_000 });
       await expect(figure.getByText(/拖曳旋轉/)).toHaveCount(0);
       await expect.poll(() => requests).toBe(1);
     } finally {
       resolve();
     }
     await expect(figure.getByText(/拖曳旋轉/)).toBeVisible();
-    await expect(figure.getByRole('status')).toHaveCount(0);
+    await expect(figure.getByRole('status').filter({ hasText: '3D 預覽載入中' })).toHaveCount(0);
   });
 
   test('model failure stays visible after pointer input and can be retried', async ({ page, hasTouch }) => {
     const glb = await makeGlb();
     const { promise: releaseModel, resolve } = Promise.withResolvers<void>();
     let requests = 0;
-    await page.route(`**${MODEL_PATH}`, async (route) => {
+    await page.route(/\/models\/opt\/preview-fixture\.glb(?:\?|$)/, async (route) => {
       if (++requests === 1) {
         await releaseModel;
         await route.fulfill({ status: 404 });
@@ -547,6 +544,14 @@ test.describe('preview original fallback (states 2 and 3)', () => {
     );
   }
 
+  async function approachOriginal(page: Page, src: string) {
+    await page.locator([
+      `[data-preview-original-loading="${src}"]`,
+      `[data-preview-original-badge="${src}"]`,
+      `[data-preview-missing-image="${src}"]`
+    ].join(', ')).evaluate((element) => element.scrollIntoView({ behavior: 'instant', block: 'center' }));
+  }
+
   test('same-path replacement displays the cover from the requested branch', { tag: '@branch-preview' }, async ({ page }) => {
     await stubFixtureMdx(page);
     await page.route(/articles\.manifest\.json$/, (route) =>
@@ -567,6 +572,7 @@ test.describe('preview original fallback (states 2 and 3)', () => {
       })
     );
     await page.goto(`/preview?slug=${FIXTURE_SLUG}&branch=preview%2Fchanged-cover`);
+    await approachOriginal(page, FIXTURE_COVER);
     const cover = page.getByRole('img', { name: '夾具封面替代文字說明' });
     await expect(cover).toHaveAttribute('src', /^blob:/);
     await expect.poll(() => cover.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(1);
@@ -590,6 +596,8 @@ test.describe('preview original fallback (states 2 and 3)', () => {
     const article = page.locator(`[data-preview-article="${FIXTURE_SLUG}"]`);
     await expect(article).toBeVisible({ timeout: 60_000 });
     await expect(article.locator('h1')).toHaveText('原圖預覽夾具');
+    await approachOriginal(page, FIXTURE_COVER);
+    await approachOriginal(page, FIXTURE_FIGURE);
 
     // Cover + figure both render the unprocessed original as blob: URLs…
     const originalImgs = article.locator('img[src^="blob:"]');
@@ -625,6 +633,8 @@ test.describe('preview original fallback (states 2 and 3)', () => {
     await page.goto(`/preview?slug=${FIXTURE_SLUG}&branch=main`);
     const article = page.locator(`[data-preview-article="${FIXTURE_SLUG}"]`);
     await expect(article).toBeVisible({ timeout: 60_000 });
+    await approachOriginal(page, FIXTURE_COVER);
+    await approachOriginal(page, FIXTURE_FIGURE);
 
     // Cover + figure both keep the honest placeholder…
     const placeholders = article.locator('[data-preview-missing-image]');
