@@ -14,7 +14,7 @@ test('admin gateway discloses the supported publishing workflow', async ({ page 
   const procedure = page.getByRole('region', { name: '流程：從儲存到發佈' });
   await expect(procedure.getByRole('listitem')).toHaveText([
     /只輸入 amy.*自動加上 preview\/.*preview\/amy/,
-    /保持「草稿」開啟.*Save/,
+    /保持「草稿」開啟.*Create/,
     /前往預覽頁.*檢查/,
     /同一個分支.*關閉「草稿」.*Save/,
     /Pull Request.*main.*Project checks.*Vercel/,

@@ -119,7 +119,7 @@ export default function AdminGateway() {
                 在編輯器選自己的分支。第一次建立時只輸入 amy（換成你的 GitHub 帳號），編輯器會自動加上 preview/，變成 preview/amy。
               </li>
               <li className="py-3">
-                新增文章，保持「草稿」開啟，填好內容後按 Save，將稿件儲存到自己的分支。
+                新增文章，保持「草稿」開啟，填好內容後按 Create，將稿件儲存到自己的分支。
               </li>
               <li className="py-3">
                 <Link href="/preview" className={textLink}>前往預覽頁</Link>
