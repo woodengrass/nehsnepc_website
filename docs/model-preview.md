@@ -12,9 +12,9 @@ Repository MDX is trusted: the component accepts arbitrary model URLs without sa
 
 ## History
 
-The optimizer registers Draco dependencies and marks `KHRDracoMeshCompression` required but does not call the `draco()` transform. Registration plus the required flag is not evidence of compression. Validate generated files before claiming Draco compression, and add the explicit transform if compression is required. The script also reports but does not enforce size, triangle, or texture budgets, including the stated 2 MB goal. It overwrites same-name outputs but never prunes stale ones, and `npm run build` never invokes it.
+With glTF Transform 4.5.1, adding the required `KHRDracoMeshCompression` document extension enables Draco encoding during output: indexed triangle primitives receive `KHR_draco_mesh_compression`, with Draco's default quantization and vertex deduplication. Non-indexed or non-triangle primitives are skipped. The optional `draco()` transform also welds geometry before output; it is not needed just to enable encoding. Check the written GLB for the extension on its primitives when verifying an asset.
 
-Known lifecycle defects are preserved as awareness items in code: ref listeners accumulate across reattachment, the error label shares the hint class so prior interaction can fade it, failure offers no retry or diagnostics, and multiple viewers hold GPU resources with no explicit disposal.
+The optimizer reports the output size against a 2 MB (2,000,000 byte) target, triangle count across stored meshes, and total stored texture pixels. Oversize outputs warn without blocking optimization. It overwrites same-name outputs but never prunes stale ones, and the site build never invokes it.
 
 ## Runbook
 

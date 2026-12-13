@@ -4,15 +4,16 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import sharp from 'sharp';
-import { NodeIO } from '@gltf-transform/core';
+import { NodeIO, Primitive } from '@gltf-transform/core';
 import { ALL_EXTENSIONS, KHRDracoMeshCompression } from '@gltf-transform/extensions';
-import { dedup, prune, resample, textureCompress } from '@gltf-transform/functions';
+import { dedup, getGLPrimitiveCount, prune, resample, textureCompress } from '@gltf-transform/functions';
 import draco3d from 'draco3dgltf';
 
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 // Sources stay out of public/ so only optimized models are deployed.
 const inputDirectory = path.join(projectRoot, 'assets', 'models');
 const outputDirectory = path.join(projectRoot, 'public', 'models', 'opt');
+const MODEL_SIZE_TARGET_BYTES = 2_000_000;
 
 const io = new NodeIO()
   .registerExtensions(ALL_EXTENSIONS)
@@ -50,7 +51,25 @@ for (const fileName of files) {
 
   const sourceSize = fs.statSync(inputPath).size;
   const outputSize = fs.statSync(outputPath).size;
+  const root = document.getRoot();
+  let triangles = 0;
+  for (const mesh of root.listMeshes()) {
+    for (const primitive of mesh.listPrimitives()) {
+      if (primitive.getMode() >= Primitive.Mode.TRIANGLES) {
+        triangles += getGLPrimitiveCount(primitive);
+      }
+    }
+  }
+  let texturePixels = 0;
+  for (const texture of root.listTextures()) {
+    const [width, height] = texture.getSize() ?? [0, 0];
+    texturePixels += width * height;
+  }
   console.log(
-    `${fileName}: ${(sourceSize / 1024 / 1024).toFixed(2)}MB -> ${(outputSize / 1024 / 1024).toFixed(2)}MB`
+    `${fileName}: ${(sourceSize / 1_000_000).toFixed(2)} MB -> ${(outputSize / 1_000_000).toFixed(2)} MB ` +
+    `(target: ${MODEL_SIZE_TARGET_BYTES / 1_000_000} MB); ${triangles} triangles; ${texturePixels} texture pixels`
   );
+  if (outputSize > MODEL_SIZE_TARGET_BYTES) {
+    console.warn(`${fileName}: exceeds the ${MODEL_SIZE_TARGET_BYTES / 1_000_000} MB target.`);
+  }
 }
