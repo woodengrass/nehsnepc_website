@@ -23,7 +23,11 @@ export default defineConfig({
     locale: 'zh-TW',
     timezoneId: 'Asia/Taipei',
     serviceWorkers: 'block',
-    launchOptions: { args: ['--enable-unsafe-swiftshader'] }
+    launchOptions: {
+      // Keep SVG grain on the same Skia CPU path in local Docker and CI.
+      // See golden-screenshots-need-baseline-skia.adr.md.
+      args: ['--enable-unsafe-swiftshader', '--disable-skia-runtime-opts']
+    }
   },
   projects: [
     { name: 'desktop', use: { viewport: { width: 1440, height: 900 } } },
