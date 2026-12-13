@@ -11,21 +11,25 @@ test('admin gateway discloses the supported publishing workflow', async ({ page 
   expect(response?.status()).toBe(200);
   const body = await page.content();
 
-  // Branch-selector disclosure: cannot be removed/locked, must select main.
-  expect(body).toContain('分支選擇');
-  expect(body).toContain('main');
+  const procedure = page.getByRole('region', { name: '流程：從儲存到發佈' });
+  await expect(procedure.getByRole('listitem')).toHaveText([
+    /只輸入 amy.*自動加上 preview\/.*preview\/amy/,
+    /保持「草稿」開啟.*Save/,
+    /前往預覽頁.*檢查/,
+    /同一個分支.*關閉「草稿」.*Save/,
+    /Pull Request.*main.*Project checks.*Vercel/,
+    /Squash and merge/,
+    /正式部署.*確認/
+  ]);
+  await expect(procedure.getByRole('link', { name: '前往預覽頁' })).toHaveAttribute('href', '/preview');
 
-  // Save-vs-release semantics.
-  expect(body).toContain('儲存與發佈');
-  expect(body).toContain('draft:false');
+  const warning = page.getByRole('complementary', { name: '編輯前提醒' });
+  await expect(warning).toContainText('人人可在 GitHub');
+  await expect(warning).toContainText('儲存不等於發佈');
+  await expect(warning).toContainText('確認目前是自己的');
 
-  // Public-draft warning: committed drafts are readable on public GitHub.
-  expect(body).toContain('草稿公開性');
-  expect(body).toContain('GitHub');
-
-  // Static repository + Vercel project links (plain anchors, no status UI).
-  expect(body).toContain('GitHub 儲存庫');
-  expect(body).toContain('Vercel 專案');
+  const vercel = page.getByRole('link', { name: 'Vercel 儀表板' });
+  await expect(vercel).toHaveAttribute('href', 'https://vercel.com/dashboard');
   const repoHref = await page.getByRole('link', { name: 'GitHub 儲存庫' }).getAttribute('href');
   expect(repoHref).toBe('https://github.com/woodengrass/nehsnepc_website');
 
@@ -34,7 +38,7 @@ test('admin gateway discloses the supported publishing workflow', async ({ page 
   expect(body).toContain('revert');
 
   // Slug rename is delete-plus-create with no redirect.
-  expect(body).toContain('Slug');
+  expect(body).toContain('slug');
   expect(body).toContain('404');
 
   // Concurrency/conflict note.
