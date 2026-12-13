@@ -14,7 +14,8 @@ export default defineConfig({
     '**/preview/page.spec.ts',
     '**/tools/exposure-calculator.spec.ts',
     '**/navigation/site-menu.spec.ts',
-    '**/content/tutorial-listing.spec.ts'
+    '**/content/tutorial-listing.spec.ts',
+    '**/home/index.spec.ts'
   ],
   timeout: 180_000,
   expect: { timeout: 30_000 },
