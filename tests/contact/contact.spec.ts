@@ -356,7 +356,7 @@ test('leaving the route during submission releases the modal and a late response
   await page.goto('/contact'); await page.locator('#shootTrigger').click(); await expect(field(page, 'applicant')).toHaveValue(''); expect(contact.requests).toHaveLength(1);
 });
 
-test('page-channel regressions: accordion, copy timer, Instagram and photography unchanged', async ({ page, contact }, info) => {
+test('copying email resets its label, and opening Social closes the Email panel', async ({ page, contact }, info) => {
   // Given: clipboard success is isolated; all external traffic is denied by default.
   await page.addInitScript(() => Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (text: string) => { sessionStorage.setItem('copied-email', text); } } }));
   await page.goto('/contact'); await page.clock.install();
@@ -377,7 +377,7 @@ test('page-channel regressions: accordion, copy timer, Instagram and photography
   if (info.project.name === 'desktop') await page.screenshot({ path: `${E}/task-7-page.png`, fullPage: true, animations: 'disabled' });
 });
 
-test('page-channel regressions: clipboard denied invokes intercepted mailto fallback', async ({ page }) => {
+test('denied clipboard permission opens the mailto fallback', async ({ page }) => {
   // Given: deny clipboard and cancel the actual protocol navigation before opening a client.
   await page.addInitScript(() => {
     Object.defineProperty(navigator, 'clipboard', { value: { writeText: async () => { throw new DOMException('Denied', 'NotAllowedError'); } } });
@@ -393,7 +393,7 @@ test('page-channel regressions: clipboard denied invokes intercepted mailto fall
   await expect(page.locator('#copyEmail')).toHaveText('contact@nehsnepc.com');
 });
 
-test('page-channel regressions: accordion hidden controls skipped until expanded', async ({ page }) => {
+test('collapsed Email and Social controls are skipped by keyboard focus', async ({ page }) => {
   // Given: both original accordions are collapsed.
   await page.goto('/contact'); const email = page.locator('[aria-controls="acc-contact-body"]');
   // When: keyboard navigation crosses the collapsed Email panel.

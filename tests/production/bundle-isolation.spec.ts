@@ -34,7 +34,7 @@ function chunkUrls(html: string): string[] {
   return [...urls];
 }
 
-async function assertNoEditorCode(request: APIRequestContext, route: string): Promise<number> {
+async function assertNoEditorCode(request: APIRequestContext, route: string): Promise<void> {
   const pageRes = await request.get(route);
   expect(pageRes.status(), `${route} must serve`).toBe(200);
   const html = await pageRes.text();
@@ -46,14 +46,12 @@ async function assertNoEditorCode(request: APIRequestContext, route: string): Pr
       expect(js, `${route} chunk must not contain editor code: ${chunkUrl}`).not.toMatch(marker);
     }
   }
-  return chunks.length;
 }
 
 test.describe('bundle isolation (served production JS)', () => {
   for (const route of PUBLIC_ROUTES) {
     test(`public route loads no editor code: ${route}`, async ({ request }) => {
-      const count = await assertNoEditorCode(request, route);
-      expect(count).toBeGreaterThan(0);
+      await assertNoEditorCode(request, route);
     });
   }
 

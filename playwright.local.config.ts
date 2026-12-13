@@ -9,11 +9,10 @@ const BASE_URL = `http://127.0.0.1:${PORT}`;
 // config (3136) or the workflow orchestrator (3141-3143): the test:admin
 // pipeline serializes guards (serverless) -> local (this config) ->
 // workflow orchestrator (own servers), so no two servers ever overlap.
-// testMatch covers every loopback spec EXCEPT github-guards.spec.ts, which
-// is static and runs serverless via test:admin:guards.
+// Guard and workflow preflight specs run separately via test:admin:guards.
 export default defineConfig({
   testDir: './tests/keystatic',
-  testMatch: ['compat.spec.ts', 'github-failures.spec.ts', 'editor-flow.spec.ts'],
+  testMatch: ['compat.spec.ts', 'local-session-and-save.spec.ts', 'editor-flow.spec.ts'],
   timeout: 240_000,
   expect: { timeout: 30_000 },
   fullyParallel: false,

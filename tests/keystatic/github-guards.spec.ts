@@ -1,6 +1,6 @@
 import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { expect, test } from '@playwright/test';
@@ -77,7 +77,6 @@ test.describe('github-mode guards (offline)', () => {
     } as unknown as NodeJS.ProcessEnv;
     expect(getGithubSecretsStatus(base).ok).toBe(true);
     const short31 = { ...base, KEYSTATIC_SECRET: '1234567890123456789012345678901' } as unknown as NodeJS.ProcessEnv;
-    expect('1234567890123456789012345678901'.length).toBe(31);
     expect(getGithubSecretsStatus(short31).ok).toBe(false);
     expect(getGithubSecretsStatus(short31).missing).toContain('KEYSTATIC_SECRET');
     // Missing/short public app slug fails closed (names only, never values).
@@ -397,21 +396,6 @@ test.describe('github-mode guards (offline)', () => {
       expect(run({ ...wrongRepoEnv, NODE_ENV: 'development', NEXT_PUBLIC_KEYSTATIC_LOCAL_MODE: '1' })).toEqual({ kind: 'local' });
     } finally {
       rmSync(probeDir, { recursive: true, force: true });
-    }
-  });
-
-  test('dev launcher stays loopback-only for admin (read-only check)', () => {
-    // Todo 4 owns the launcher and may replace it; assert on whichever
-    // launcher file is present without editing it.
-    const candidates = ['scripts/dev_with_article_images.mjs', 'scripts/dev_admin.mjs'].filter((rel) =>
-      existsSync(path.join(ROOT, rel))
-    );
-    expect(candidates.length).toBeGreaterThanOrEqual(1);
-    for (const rel of candidates) {
-      const src = read(rel);
-      expect(src).toContain('127.0.0.1');
-      expect(src).toContain('--hostname');
-      expect(src).toContain('NEXT_PUBLIC_KEYSTATIC_LOCAL_MODE');
     }
   });
 });

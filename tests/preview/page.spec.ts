@@ -11,7 +11,7 @@
  * fails with the quota message, the app is fine — wait for the hourly reset
  * and re-run; do NOT "fix" it by weakening assertions.
  *
- * The desktop LIVE test fetches the real committed `example` article from
+ * The opt-in GitHub test fetches the committed `example` article from
  * the public GitHub repo (branch `main`) and asserts the client renderer
  * produces the production structure: title, heading order,
  * Callout/Figure presence, cover, noindex, and the
@@ -319,6 +319,26 @@ test.describe('preview Model3D', () => {
 });
 
 test.describe('preview renders committed article like production', () => {
+  test('preview renders only in the browser and is excluded from crawler discovery', async ({ request }) => {
+    const preview = await request.get('/preview');
+    expect(preview.status()).toBe(200);
+    const html = await preview.text();
+    expect(html).toContain('<meta name="robots" content="noindex, nofollow"');
+    expect(html).not.toMatch(/<[^>]+\bdata-preview-root(?:[=\s>])/);
+
+    const robots = await request.get('/robots.txt');
+    expect(robots.status()).toBe(200);
+    const directives = await robots.text();
+    expect(directives).toMatch(/^Disallow:\s*\/preview\s*$/m);
+    expect(directives).not.toMatch(/^Allow:\s*\/preview(?:[\s/]|$)/m);
+
+    const sitemap = await request.get('/sitemap.xml');
+    expect(sitemap.status()).toBe(200);
+    const xml = await sitemap.text();
+    expect(xml).toMatch(/<loc>https?:\/\/[^<]+\/tutorial<\/loc>/);
+    expect(xml).not.toMatch(/<loc>https?:\/\/[^/<]+\/preview(?:[/?#<])/);
+  });
+
   test('rendered structure matches the tutorial and article links stay readable', async ({ page, isMobile }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     const mdx = readFileSync('content/articles/example.mdx', 'utf8');
@@ -396,7 +416,7 @@ test.describe('preview renders committed article like production', () => {
   // LIVE-ONLY (quota-dependent): the single live happy-path test in this
   // file. Hits the real api.github.com; fails with the honest zh-TW quota
   // message (not an app bug) when the 60/hr unauthenticated quota is spent.
-  test('desktop: full structure, noindex, honesty note', { tag: '@live' }, async ({ page }) => {
+  test('renders the example article fetched from GitHub main', { tag: '@live' }, async ({ page }) => {
     await page.goto('/preview?slug=example&branch=main');
     const article = page.locator('[data-preview-article="example"]');
     await expect(article).toBeVisible({ timeout: 60_000 });
@@ -444,7 +464,7 @@ test.describe('preview renders committed article like production', () => {
     await expect(page.locator('[data-preview-article] header')).not.toContainText('1970');
   });
 
-  test('preview renders readable article prose without indexing', async ({ page }) => {
+  test('preview renders article lists and fenced code with readable styles', async ({ page }) => {
     await page.route(/\/contents\/content\/articles\//, (route) =>
       route.fulfill({
         status: 200,
@@ -459,7 +479,6 @@ test.describe('preview renders committed article like production', () => {
     await expect(article.locator('h1')).toHaveText('行動版夾具標題');
     const prose = article.locator('[data-preview-body]');
     await expect(prose.locator('h2')).toHaveText(MOBILE_FIXTURE_H2);
-    await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content', /noindex/);
 
     await expect.soft(prose.locator('ul li'), 'unordered list marker').toHaveCSS('list-style-type', 'disc', { timeout: 1_000 });
     await expect.soft(prose.locator('ol li'), 'ordered list marker').toHaveCSS('list-style-type', 'decimal', { timeout: 1_000 });
