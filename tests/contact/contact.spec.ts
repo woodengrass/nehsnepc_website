@@ -129,6 +129,8 @@ for (const [outcome, label, message] of [
   test(`${label} retains text, does not retry and requires a fresh token`, async ({ page, contact }, info) => {
     // Given: one registered failure with a verified token and optional fields empty.
     await open(page); await fill(page); await ready(page); await contact.captcha('verify');
+    await expect(page.getByRole('dialog').getByRole('link', { name: 'contact@nehsnepc.com' })).toHaveCount(0);
+    await expect(page.getByRole('dialog').getByRole('button', { name: '複製 Email' })).toHaveCount(0);
     for (const key of ['phone', 'otherContact', 'notes']) await field(page, key).fill('');
     await page.clock.install(); contact.enqueue(outcome);
     // When: submit once; a stalled transport reaches the actual 20-second timeout.
@@ -137,6 +139,9 @@ for (const [outcome, label, message] of [
     if (outcome === 'stalled') await page.clock.fastForward(20_001);
     // Then: local error focus and unchanged text, with no automated resend or reused token.
     await expect(page.getByRole('heading', { name: message })).toBeFocused();
+    await expect(page.getByRole('dialog').getByRole('link', { name: 'contact@nehsnepc.com' }))
+      .toHaveAttribute('href', 'mailto:contact@nehsnepc.com');
+    await expect(page.getByRole('dialog').getByRole('button', { name: '複製 Email' })).toBeVisible();
     if (outcome === 'stalled') await page.screenshot({ path: `${E}/last-two-stalled-timeout-${info.project.name}.png` });
     await expect(field(page, 'eventDetails')).toHaveValue(values.eventDetails); await expect(field(page, 'applicant')).toHaveValue(values.applicant);
     await page.clock.fastForward(30_000); expect(contact.requests).toHaveLength(1);
@@ -168,13 +173,21 @@ for (const event of ['expire', 'challenge-expire', 'error'] as const) test(`capt
 
 test('captcha lifecycle: blocked script keeps fields editable, zero POST and explicit retry', async ({ page, contact }) => {
   // Given: the SDK route is blocked, not a runtime verification bypass.
+  await page.addInitScript(() => Object.defineProperty(navigator, 'clipboard', {
+    value: { writeText: async (text: string) => { sessionStorage.setItem('copied-email', text); } },
+  }));
   contact.blockCaptchaScript(); await open(page);
   // When: the loader fails and the visitor fills/submits anyway.
   await expect(page.getByText('驗證服務無法載入，請稍後重試，或改用 Email 聯絡。')).toBeVisible(); await fill(page);
   await page.getByRole('button', { name: '送出申請', exact: true }).click();
-  // Then: text remains editable, submit stands alone, and retry never invents a token.
+  // Then: users can copy or open the email without discarding the form; retry never invents a token.
   expect(contact.requests).toHaveLength(0); await expect(field(page, 'email')).toBeEnabled();
-  await expect(page.locator('#shoot-request-dialog a[href^="mailto:"]')).toHaveCount(0);
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByRole('link', { name: 'contact@nehsnepc.com' })).toHaveAttribute('href', 'mailto:contact@nehsnepc.com');
+  await dialog.getByRole('button', { name: '複製 Email' }).click();
+  await expect(dialog.getByText('已複製 Email 地址', { exact: true })).toBeVisible();
+  expect(await page.evaluate(() => sessionStorage.getItem('copied-email'))).toBe('contact@nehsnepc.com');
+  await expect(field(page, 'email')).toHaveValue(SYNTHETIC_EMAIL);
   await expect(page.locator('button[type="submit"]').locator('..').locator(':scope > *')).toHaveCount(1);
   await expect(page.getByRole('link', { name: 'Web3Forms 隱私權政策（另開視窗）' })).toHaveAttribute('href', 'https://web3forms.com/privacy');
   const previousLoads = contact.sdkRequests.length;
