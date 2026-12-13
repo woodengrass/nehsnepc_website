@@ -13,6 +13,7 @@ import {
 import type { FieldKey, RequestErrors, ShootRequestValues, SubmitResult } from '@/lib/contact/request';
 import type { ShootRequestDismissalState } from './ShootRequestModal';
 import type HCaptchaInstance from '@hcaptcha/react-hcaptcha';
+import { ContactEmailActions } from './ContactEmailActions';
 import { ShootRequestCaptcha } from './ShootRequestCaptcha';
 const COPY = {
   accepted: '申請已送出，我們會依申請須知與你聯絡。送出不代表已確認接拍。',
@@ -276,6 +277,7 @@ export default function ShootRequestForm({
                   <p className="text-[var(--color-muted)]">關閉後，尚未送出的內容將不會保留。停止等待不代表已取消送出。</p>
                 </div>
                 {state.status === 'error' ? <div role="alert"><h3 ref={resultHeading} tabIndex={-1} className="text-base leading-relaxed">{state.message}</h3></div> : null}
+                {state.status === 'error' && state.kind === 'provider' ? <ContactEmailActions /> : null}
                 {state.status === 'submitting' ? <p role="status">送出中…</p> : null}
                 <div className="flex">
                   <button type="submit" disabled={state.status === 'submitting'} aria-describedby={!captchaToken ? 'shoot-request-captcha-help' : undefined} className={`${ACTION} bg-[var(--color-red)] text-[var(--color-paper)] hover:bg-[var(--color-ink)]`}>{state.status === 'submitting' ? '送出中…' : '送出申請'}</button>

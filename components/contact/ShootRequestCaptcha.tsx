@@ -4,6 +4,7 @@ import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import type { RefObject } from 'react';
 import type HCaptchaInstance from '@hcaptcha/react-hcaptcha';
 import { HCAPTCHA_SITEKEY } from '@/lib/contact/config';
+import { ContactEmailActions } from './ContactEmailActions';
 
 type CaptchaProps = {
   readonly onVerify: (token: string) => void;
@@ -71,6 +72,7 @@ export function ShootRequestCaptcha({
       /> : null}
       {!ready && !message ? <p role="status" className="text-sm leading-relaxed">人機驗證載入中，仍可繼續填寫資料。</p> : null}
       {message ? <p role="alert" className="text-sm leading-relaxed">{message}</p> : null}
+      {showRetry ? <ContactEmailActions /> : null}
       {showRetry ? <button type="button" disabled={submitting} onClick={onRetry}
         className="inline-flex min-h-12 items-center text-base underline underline-offset-4">重試人機驗證</button> : null}
     </div>
