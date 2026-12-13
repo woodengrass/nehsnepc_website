@@ -437,6 +437,7 @@ export default async function ArticlePage({ params }: { params: Promise<{ slug: 
             rel="noopener noreferrer"
             className={`
               ml-2
+              whitespace-nowrap
               underline
               underline-offset-4
             `}
@@ -445,6 +446,7 @@ export default async function ArticlePage({ params }: { params: Promise<{ slug: 
           </a>
           <Link href="/licensing#articles" className={`
             ml-4
+            whitespace-nowrap
             underline
             underline-offset-4
           `}>

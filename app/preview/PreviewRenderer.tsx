@@ -524,6 +524,7 @@ export default function PreviewRenderer({ slug, branch, parsed }: PreviewRendere
             rel="noopener noreferrer"
             className={`
               ml-2
+              whitespace-nowrap
               underline
               underline-offset-4
             `}
@@ -534,6 +535,7 @@ export default function PreviewRenderer({ slug, branch, parsed }: PreviewRendere
             href="/licensing#articles"
             className={`
             ml-4
+            whitespace-nowrap
             underline
             underline-offset-4
           `}

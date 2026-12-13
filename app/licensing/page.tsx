@@ -12,8 +12,8 @@ export const metadata: Metadata = {
 };
 
 const repositoryFiles = 'https://github.com/woodengrass/nehsnepc_website/blob/main';
-const sectionClass = 'border-t border-[var(--color-line)] py-6 sm:py-8';
-const headingClass = 'text-[1.4rem] font-semibold text-[var(--color-text)]';
+const sectionClass = 'border-t border-[var(--color-line)] py-5 sm:py-8';
+const headingClass = 'text-[1.4rem] leading-snug font-semibold text-[var(--color-text)]';
 const linkClass = 'text-[var(--color-text)] underline underline-offset-4';
 
 export default function LicensingPage() {
@@ -27,7 +27,7 @@ export default function LicensingPage() {
       leading-[1.8]
       text-[var(--color-muted)]
       max-[767px]:w-[min(calc(100%-38px),620px)]
-      max-[767px]:pt-24
+      max-[767px]:pt-20
     `}>
       <p className="mb-5 text-[0.62rem] tracking-[0.14em] uppercase">
         NEHS NEPC / Licensing
@@ -41,15 +41,15 @@ export default function LicensingPage() {
       `}>
         授權方式
       </h1>
-      <p className="mt-6 mb-8 max-w-[38rem] sm:mb-12">
-        文章文字可分享、改作及商業使用；社團照片、標誌和自製圖像須先取得許可；第三方照片依原來源的授權使用。
+      <p className="mt-5 mb-4 max-w-[38rem] sm:mt-6 sm:mb-12">
+        文章文字可分享、改作及商用；社團照片與圖像須先取得許可；第三方照片依來源授權。
       </p>
 
       <section className={sectionClass}>
         <h2 className={headingClass}>照片與圖像</h2>
         <p className="mt-2">
-          社團拍攝的照片（含文章封面與內文照片）、社團標誌及其他自製圖像均保留所有權利。
-          如需使用，請先<Link href="/contact" className={linkClass}>聯絡攝影社</Link>取得許可。
+          社團照片（含文章封面與內文照片）、標誌及自製圖像均保留所有權利。使用前請先
+          <Link href="/contact" className={linkClass}>聯絡攝影社</Link>。
         </p>
         <p className="mt-2">
           第三方照片依來源授權；「關於我們」頁面有部分照片採用{' '}
@@ -93,7 +93,7 @@ export default function LicensingPage() {
         <h2 className={headingClass}>照片出處</h2>
         <details className="mt-1">
           <summary className="min-h-11 cursor-pointer py-2 text-[var(--color-text)]">
-            查看「關於我們」頁面的 Unsplash 照片出處
+            查看 Unsplash 照片出處
           </summary>
           <ul className="mt-3 grid gap-3">
             {Object.values(UNSPLASH_CREDITS).map(({ id, description, photographer, url }) => (
