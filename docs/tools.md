@@ -10,6 +10,8 @@ Nothing persists to URL, storage, cookie, or backend. Reload restores defaults. 
 
 Free-text fields commit on Enter or blur and silently ignore invalid input with no announced validation message. Cross-midnight time ranges stay representable: there is no end-before-start rejection. ND compensation adjusts only the first attached filter and does not solve combinations.
 
+Automatic compensation carries any remaining difference through the unlocked parameters and reports the gap if the available settings cannot meet the target. It can compute a long shutter time up to the normal 30-second camera limit; a manually entered longer exposure can be held or shortened. The requested target stays separate from the actual exposure when holding or compensating.
+
 The catalogue status union is load-bearing: available entries link out, coming-soon entries render non-interactive. Sitemap coverage follows the same split.
 
 ## History

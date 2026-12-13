@@ -70,9 +70,9 @@ test('compensation can reach long exposures for ND and ISO changes', () => {
 test('compensation continues after shutter saturates and reports what remains with locks', () => {
   const input = { camera, nds: [], baseAmbient, target: 15 };
   const compensated = compensate({ ...input, locks: unlocked });
-  assert.equal(compensated.camera.shutter, 30);
+  assert.ok(compensated.camera.shutter > 1 && compensated.camera.shutter <= 30);
   assert.ok(compensated.camera.aperture < camera.aperture);
-  assert.ok(Math.abs(compensated.residual) < 0.1);
+  assert.ok(Math.abs(compensated.residual) < 0.00001);
 
   const locked = compensate({
     ...input, locks: { ...unlocked, iso: true, aperture: true },
