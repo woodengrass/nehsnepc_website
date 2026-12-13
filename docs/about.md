@@ -20,7 +20,7 @@ The desktop focus HUD shows coordinates from an automatic `https://ipwho.is/` lo
 
 ## History
 
-Station copy and image mapping were centralized in `lib/about_content.ts`. The DOM and station textures share phrase breaks so mobile lines wrap only between meaningful CJK units. The About scroll lock and archive state cleanup were hardened for React Strict Mode double-mount and bfcache (`pagehide.persisted` preserves the scene).
+Station copy and image mapping were centralized in `lib/about_content.ts`. The animated stations preserve the live character-based line breaks at regular heights. The DOM fallback and short-viewport textures retain phrase breaks. The About scroll lock and archive state cleanup were hardened for React Strict Mode double-mount and bfcache (`pagehide.persisted` preserves the scene).
 
 ## Runbook
 

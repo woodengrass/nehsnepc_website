@@ -10,6 +10,15 @@ async function focusCamera(page: Page) {
   await expect(page.locator('body')).not.toHaveClass(/\bis-focus-locked\b/);
 }
 
+test('completing focus clears the viewfinder text while preserving the page heading for assistive technology', async ({ page }) => {
+  await openCamera(page);
+  const intro = page.locator('.obscura-intro');
+  await expect(intro).toHaveCSS('opacity', '1');
+  await focusCamera(page);
+  await expect(intro).toHaveCSS('opacity', '0');
+  await expect(page.getByRole('heading', { level: 1, name: '關於我們' })).toBeAttached();
+});
+
 test('the server-rendered story scrolls past the hero and its exit link can be clicked without JavaScript', async ({ browser, baseURL }) => {
   const context = await browser.newContext({ javaScriptEnabled: false, viewport: { width: 375, height: 812 } });
   try {

@@ -108,7 +108,7 @@ export default function AboutPage() {
               <p>{ABOUT_EXIT_CONTENT.body}</p>
               <div className="obscura-afterword-guide">
                 <span>Next step / 下一步</span>
-                <span>想加入攝影社？歡迎聯絡我們。</span>
+                <span>追蹤社群或先從攝影工具開始</span>
               </div>
               <div className="obscura-afterword-actions">
                 {ABOUT_EXIT_CONTENT.actions.map((action) =>

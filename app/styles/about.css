@@ -265,10 +265,10 @@ html.is-focus-locked .obscura:not(.is-unlocked) {
 .obscura-prompt { max-width: 420px; color: rgba(255, 255, 255, 0.78); font-family: var(--font-about-cjk); font-size: clamp(1.05rem, 1.25vw, 1.3rem); line-height: 1.75; }
 .obscura-focus-target { display: none; }
 .obscura:not(.is-focus-active) .obscura-prompt { display: none; }
-.obscura.is-unlocked .obscura-focus-target { display: none; }
 .obscura-flash { z-index: 5; background: #fff; opacity: 0; pointer-events: none; }
 
-.obscura.is-in-story .obscura-intro {
+.obscura.is-unlocked .obscura-intro {
+  /* The viewfinder clears while its heading and focus status remain available to AT. */
   clip-path: inset(50%);
   opacity: 0;
   pointer-events: none;
@@ -523,8 +523,7 @@ html.is-focus-locked .obscura:not(.is-unlocked) {
   margin-top: 1.2rem;
   border-top: 1px solid rgba(17, 17, 17, 0.42);
   border-left: 1px solid rgba(17, 17, 17, 0.42);
-  font-size: 0.85rem;
-  letter-spacing: 0.08em;
+  font-size: 0.62rem;
 }
 
 .obscura-afterword-actions a {
@@ -532,17 +531,11 @@ html.is-focus-locked .obscura:not(.is-unlocked) {
   justify-content: space-between;
   align-items: center;
   min-height: 44px;
-  padding: 0.65rem 0.9rem;
+  padding: 1rem;
   border-right: 1px solid rgba(17, 17, 17, 0.42);
   border-bottom: 1px solid rgba(17, 17, 17, 0.42);
   color: inherit;
   transition: color var(--transition-fast), background var(--transition-fast);
-}
-
-.obscura-afterword-actions a:first-child {
-  grid-column: 1 / -1;
-  color: var(--color-paper);
-  background: var(--color-blue);
 }
 
 .obscura-afterword-actions a:hover { color: var(--color-paper); background: var(--color-red); }
@@ -597,12 +590,13 @@ html.is-focus-locked .obscura:not(.is-unlocked) {
   }
   .obscura-intro h1 {
     margin: 0;
-    margin-top: 28svh;
+    margin-top: 28vh;
     font-family: var(--font-heading);
     font-size: clamp(3rem, 15vw, 4.6rem);
     font-weight: 300;
     line-height: 0.75;
     letter-spacing: -0.055em;
+    color: inherit;
   }
   .obscura:not(.is-focus-active) .obscura-intro { justify-content: start; }
   .obscura-prompt {
@@ -611,10 +605,11 @@ html.is-focus-locked .obscura:not(.is-unlocked) {
     justify-content: space-between;
     padding-top: 1rem;
     border-top: 1px solid rgba(255, 255, 255, 0.38);
-    font-size: 0.95rem;
-    letter-spacing: 0.06em;
+    color: rgba(255, 255, 255, 0.68);
+    font-family: var(--font-body);
+    font-size: 0.54rem;
+    line-height: 1.65;
   }
-  .obscura.is-unlocked .obscura-prompt { justify-content: center; color: rgba(255, 255, 255, 0.92); }
   .obscura-focus-target { display: inline; }
   .obscura-panel { width: calc(100% - 4rem); }
   .obscura-panel::before { left: -1rem; font-size: clamp(7rem, 32vw, 11rem); }
@@ -629,22 +624,21 @@ html.is-focus-locked .obscura:not(.is-unlocked) {
     flex-direction: column;
     align-items: stretch;
     justify-content: center;
-    gap: clamp(0.75rem, 2.5svh, 2rem);
-    padding: clamp(3.5rem, 8svh, 5.5rem) var(--page-pad) clamp(1.5rem, 5svh, 3.5rem);
+    gap: 2rem;
+    padding: 5.5rem var(--page-pad) 3.5rem;
   }
   .obscura-afterword-rail { left: var(--page-pad); right: var(--page-pad); }
-  .obscura-afterword-frame { width: min(78%, 34svh); align-self: center; padding: 0; border: 0; }
+  .obscura-afterword-frame { width: 78%; align-self: center; padding: 0.8rem; border: 0; }
   .obscura-afterword-photo-wrap { margin-inline: auto; }
   .obscura-afterword-frame > p { display: none; }
   .obscura-afterword-copy { width: 100%; padding: 0; }
-  .obscura-afterword-copy h2 { font-size: clamp(2.5rem, min(14vw, 8svh), 4.6rem); line-height: 1.05; }
-  .obscura-afterword-index { margin-bottom: clamp(0.5rem, 2svh, 1.5rem); font-size: 0.72rem; }
-  .obscura-afterword-copy > p:last-of-type { margin-top: clamp(0.5rem, 2svh, 1.3rem); font-size: 0.95rem; }
-  .obscura-afterword-guide { margin-top: clamp(0.5rem, 2svh, 1.3rem); }
+  .obscura-afterword-copy h2 { font-size: clamp(3rem, 14vw, 4.6rem); line-height: 1.05; }
+  .obscura-afterword-index { margin-bottom: 1.5rem; font-size: 0.62rem; }
+  .obscura-afterword-copy > p:last-of-type { margin-top: 1.3rem; font-size: 0.95rem; }
+  .obscura-afterword-guide { margin-top: 1.3rem; }
   .obscura-afterword-guide span:last-child { display: none; }
   .obscura-afterword-actions { margin-top: 0.8rem; }
-  .obscura-afterword-actions a { padding-inline: 0.6rem; }
-  .obscura-afterword-actions span { padding-left: 0.3rem; }
+  .obscura-afterword-actions a { padding: 0.85rem 0.7rem; }
   .obscura-afterword-block-red {
     right: auto;
     left: calc(var(--page-pad) + 3rem);
