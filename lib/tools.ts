@@ -6,14 +6,11 @@ interface ToolBase {
   image: string;
   imageAvifSrcSet: string;
   imageWebpSrcSet: string;
-  imageSizes: string;
   imageAlt: string;
 }
 
 export type ToolItem = ToolBase &
   ({ status: 'available'; href: string } | { status: 'coming-soon'; href?: never });
-
-const TOOL_IMAGE_SIZES = '(max-width: 767px) 100vw, (max-width: 980px) 50vw, 33vw';
 
 export const TOOLS: readonly ToolItem[] = [
   {
@@ -25,7 +22,6 @@ export const TOOLS: readonly ToolItem[] = [
       '/images/generated/exposure-calculator-640.avif 640w, /images/generated/exposure-calculator-960.avif 960w, /images/generated/exposure-calculator-1280.avif 1280w',
     imageWebpSrcSet:
       '/images/generated/exposure-calculator-640.webp 640w, /images/generated/exposure-calculator-960.webp 960w, /images/generated/exposure-calculator-1280.webp 1280w',
-    imageSizes: TOOL_IMAGE_SIZES,
     imageAlt: '曝光計算器示意',
     status: 'available',
     href: '/tools/exposure-calculator'
