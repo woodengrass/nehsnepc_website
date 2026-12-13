@@ -82,7 +82,6 @@ Every major animation must consider `prefers-reduced-motion`.
 
 - Images are content, not decoration.
 - Preserve intended cropping and composition.
-- Do not automatically apply overlays, gradients, filters, or excessive effects.
 - Image quality and loading performance must both be considered.
 - Use responsive image variants whenever possible.
 
