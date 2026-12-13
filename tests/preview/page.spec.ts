@@ -19,7 +19,9 @@
  * connection, malformed slug) are asserted in Traditional Chinese.
  */
 import { readFileSync } from 'node:fs';
-import { expect, test, type Locator, type Page } from '@playwright/test';
+import { Document, NodeIO } from '@gltf-transform/core';
+import { expect, test, type Locator, type Page, type Route } from '@playwright/test';
+import { BoxGeometry } from 'three';
 
 const EXPECTED_H2 = ['這篇文章適合誰？', '先理解一個核心觀念', '拍攝步驟', '設定參考', '延伸練習', '結語'];
 
@@ -67,11 +69,248 @@ const MOBILE_FIXTURE_MDX = [
 const STUB_PNG_B64 =
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
 
+const PHOTO_PATH = '/images/generated/articles/preview-fixture/branch-photo.jpg';
+const PHOTO_REQUEST = /\/contents\/assets\/articles\/preview-fixture\/branch-photo\.jpg\?/;
+const MODEL_PATH = '/models/opt/preview-fixture.glb';
+const MODEL_DESCRIPTION = '測試相機機身的立體模型';
+const ARTICLE_REQUEST = /\/contents\/content\/articles\//;
+const CORS = { 'Access-Control-Allow-Origin': '*' };
+const FAR_CONTENT = '用不同角度觀察相機機身與鏡頭的位置。\n\n'.repeat(60);
+
+function fixture(body: string, title = '相機機身預覽') {
+  return `${MOBILE_FIXTURE_MDX.split('\n---\n')[0].replace('行動版夾具標題', title)}\n---\n\n${body}\n`;
+}
+
+function fulfillArticle(route: Route, body: string) {
+  return route.fulfill({ body, contentType: 'text/plain; charset=utf-8', headers: CORS });
+}
+
+async function submitArticle(page: Page, slug: string) {
+  const input = page.getByRole('textbox', { name: '文章 slug' });
+  await input.fill(slug);
+  await input.press('Enter');
+}
+
+async function makeGlb() {
+  const geometry = new BoxGeometry(2, 1, 0.75);
+  const document = new Document();
+  const buffer = document.createBuffer();
+  const primitive = document.createPrimitive()
+    .setAttribute('POSITION', document.createAccessor().setType('VEC3')
+      .setArray(new Float32Array(geometry.getAttribute('position').array)).setBuffer(buffer))
+    .setAttribute('NORMAL', document.createAccessor().setType('VEC3')
+      .setArray(new Float32Array(geometry.getAttribute('normal').array)).setBuffer(buffer))
+    .setIndices(document.createAccessor().setType('SCALAR')
+      .setArray(new Uint16Array(geometry.getIndex()!.array)).setBuffer(buffer));
+  document.createScene().addChild(document.createNode().setMesh(document.createMesh().addPrimitive(primitive)));
+  return Buffer.from(await new NodeIO().writeBinary(document));
+}
+
+test.use({ launchOptions: { args: ['--enable-unsafe-swiftshader'] } });
+
 test.beforeEach(async ({ page }, info) => {
   if (!info.tags.includes('@live')) {
     // Individual tests register their fixtures after this catch-all.
     await page.route(/^https:\/\/(api\.github\.com|raw\.githubusercontent\.com)\//, (route) => route.abort());
   }
+});
+
+test.describe('branch preview submissions', () => {
+  test('an undefined MDX component leaves the form usable for the next article', async ({ page }) => {
+    await page.route(ARTICLE_REQUEST, (route) => fulfillArticle(route, route.request().url().includes('/typo.mdx')
+      ? fixture(`<Model3d src="${MODEL_PATH}" alt="${MODEL_DESCRIPTION}" />`)
+      : fixture('## 已修正的文章')));
+    await page.goto('/preview?slug=typo');
+    await expect(page.getByRole('alert').filter({ hasText: 'Model3d' })).toContainText('元件', { timeout: 7_000 });
+    await expect(page.getByRole('textbox', { name: '分支名稱' })).toBeVisible();
+    await submitArticle(page, 'corrected');
+    await expect(page.getByRole('heading', { name: '已修正的文章' })).toBeVisible();
+    await expect(page.getByText(/元件.*Model3d/)).toHaveCount(0);
+  });
+
+  test('a newer submission cancels an older request and keeps its result', async ({ page }) => {
+    const olderUrl = /\/older\.mdx\?/;
+    const { promise: releaseOlder, resolve } = Promise.withResolvers<void>();
+    await page.route(ARTICLE_REQUEST, async (route) => {
+      if (olderUrl.test(route.request().url())) {
+        await releaseOlder;
+        await fulfillArticle(route, fixture('較舊內容', '較舊文章')).catch(() => {});
+      } else {
+        await fulfillArticle(route, fixture('## 較新內容', '較新文章'));
+      }
+    });
+    await page.goto('/preview');
+    const olderRequested = page.waitForRequest(olderUrl);
+    await submitArticle(page, 'older');
+    await olderRequested;
+    const cancelled = page.waitForEvent('requestfailed', {
+      predicate: (request) => olderUrl.test(request.url()),
+      timeout: 7_000
+    });
+    try {
+      await Promise.all([cancelled, submitArticle(page, 'newer')]);
+      await expect(page.getByRole('heading', { name: '較新內容' })).toBeVisible();
+    } finally {
+      resolve();
+    }
+    await expect(page.locator('[data-preview-article]')).toHaveAttribute('data-preview-article', 'newer');
+    await expect(page.getByRole('alert')).not.toContainText('逾時');
+  });
+
+  test('a distant original waits until nearby', async ({ page }) => {
+    await page.route(ARTICLE_REQUEST, (route) => fulfillArticle(route, fixture(
+      `${FAR_CONTENT}<Figure src="${PHOTO_PATH}" alt="分支原圖" />`
+    )));
+    await page.route(/articles\.manifest\.json$/, (route) => route.fulfill({ json: { items: {} } }));
+    const requests: string[] = [];
+    await page.route(PHOTO_REQUEST, (route) => {
+      requests.push(route.request().url());
+      return route.fulfill({ contentType: 'image/png', headers: CORS, body: Buffer.from(STUB_PNG_B64, 'base64') });
+    });
+    await page.goto('/preview?slug=photo');
+    const figure = page.locator('[data-preview-body] figure');
+    await expect(figure).toBeAttached();
+    await expect(figure).not.toBeInViewport();
+    // Confirm no original request after the distant figure has rendered.
+    await expect.poll(async () => {
+      await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      return requests;
+    }).toEqual([]);
+    await figure.scrollIntoViewIfNeeded();
+    await expect(figure.getByRole('img', { name: '分支原圖' })).toHaveAttribute('src', /^blob:/);
+    expect(requests).toHaveLength(1);
+  });
+
+  test('editing the branch keeps an already loaded original without fetching it again', async ({ page }) => {
+    await page.route(ARTICLE_REQUEST, (route) => fulfillArticle(route, fixture(
+      `<Figure src="${PHOTO_PATH}" alt="分支原圖" />`
+    )));
+    await page.route(/articles\.manifest\.json$/, (route) => route.fulfill({ json: { items: {} } }));
+    const requests: string[] = [];
+    await page.route(PHOTO_REQUEST, (route) => {
+      requests.push(route.request().url());
+      return route.fulfill({ contentType: 'image/png', headers: CORS, body: Buffer.from(STUB_PNG_B64, 'base64') });
+    });
+    await page.goto('/preview?slug=photo');
+    const figure = page.locator('[data-preview-body] figure');
+    await figure.scrollIntoViewIfNeeded();
+    const photo = figure.getByRole('img', { name: '分支原圖' });
+    await expect(photo).toHaveAttribute('src', /^blob:/);
+    const originalUrl = (await photo.getAttribute('src'))!;
+    const count = requests.length;
+    await page.getByRole('textbox', { name: '分支名稱' }).pressSequentially('abc');
+    await expect(photo).toHaveAttribute('src', originalUrl, { timeout: 3_000 });
+    expect(requests).toHaveLength(count);
+  });
+});
+
+test.describe('preview Model3D', () => {
+  async function openModel(page: Page, { poster = false, autoRotate = false, distant = false } = {}) {
+    const model = `<Model3D src="${MODEL_PATH}" alt="${MODEL_DESCRIPTION}"${autoRotate ? ' autoRotate' : ''}${
+      poster ? ' poster="/images/generated/hero-1280.webp"' : ''
+    } />`;
+    await page.route(ARTICLE_REQUEST, (route) => fulfillArticle(route, fixture(`${distant ? FAR_CONTENT : ''}${model}`)));
+    await page.goto('/preview?slug=model&branch=preview%2Feditor');
+    const figure = page.locator('figure.article-model');
+    await expect(figure).toBeAttached();
+    return figure;
+  }
+
+  test('a distant model waits until nearby, then shows loading and ready states', async ({ page }) => {
+    const glb = await makeGlb();
+    const { promise: releaseModel, resolve } = Promise.withResolvers<void>();
+    let requests = 0;
+    await page.route(`**${MODEL_PATH}`, async (route) => {
+      requests++;
+      await releaseModel;
+      await route.fulfill({ body: glb, contentType: 'model/gltf-binary' });
+    });
+    const figure = await openModel(page, { distant: true });
+    try {
+      await expect(figure).not.toBeInViewport();
+      expect(await page.evaluate(() => Boolean(customElements.get('model-viewer')))).toBe(false);
+      expect(requests).toBe(0);
+      await figure.scrollIntoViewIfNeeded();
+      await expect(figure.getByRole('status')).toContainText('3D 預覽載入中', { timeout: 7_000 });
+      await expect(figure.getByText(/拖曳旋轉/)).toHaveCount(0);
+      await expect.poll(() => requests).toBe(1);
+    } finally {
+      resolve();
+    }
+    await expect(figure.getByText(/拖曳旋轉/)).toBeVisible();
+    await expect(figure.getByRole('status')).toHaveCount(0);
+  });
+
+  test('model failure stays visible after pointer input and can be retried', async ({ page, hasTouch }) => {
+    const glb = await makeGlb();
+    const { promise: releaseModel, resolve } = Promise.withResolvers<void>();
+    let requests = 0;
+    await page.route(`**${MODEL_PATH}`, async (route) => {
+      if (++requests === 1) {
+        await releaseModel;
+        await route.fulfill({ status: 404 });
+      } else {
+        await route.fulfill({ body: glb, contentType: 'model/gltf-binary' });
+      }
+    });
+    const figure = await openModel(page);
+    try {
+      if (hasTouch) await figure.tap();
+      else await figure.click();
+      await expect.poll(() => requests).toBe(1);
+    } finally {
+      resolve();
+    }
+    const error = figure.getByText('3D 預覽無法載入');
+    // Playwright considers opacity:0 visible; specifically check the faded state.
+    await expect(error).toHaveCSS('opacity', '1', { timeout: 7_000 });
+    await expect(figure.getByRole('alert')).toContainText('3D 預覽無法載入');
+    await figure.getByRole('button', { name: '重新載入' }).click();
+    await expect(figure.getByText(/拖曳旋轉/)).toBeVisible();
+    expect(requests).toBe(2);
+  });
+
+  test('without WebGL2 the poster and description remain and the viewer never loads', async ({ page }) => {
+    await page.addInitScript(() => {
+      const getContext = HTMLCanvasElement.prototype.getContext;
+      HTMLCanvasElement.prototype.getContext = function (type: string, options?: unknown) {
+        if (type.startsWith('webgl')) return null;
+        return Reflect.apply(getContext, this, [type, options]);
+      } as typeof getContext;
+    });
+    let requests = 0;
+    const glb = await makeGlb();
+    await page.route(`**${MODEL_PATH}`, (route) => {
+      requests++;
+      return route.fulfill({ body: glb, contentType: 'model/gltf-binary' });
+    });
+    const figure = await openModel(page, { poster: true });
+    await figure.scrollIntoViewIfNeeded();
+    await expect(figure.getByText(/無法顯示 3D/)).toBeVisible({ timeout: 7_000 });
+    await expect(figure.getByText(MODEL_DESCRIPTION)).toBeVisible();
+    await expect(figure.locator('img')).toBeVisible();
+    expect(await page.evaluate(() => Boolean(customElements.get('model-viewer')))).toBe(false);
+    expect(requests).toBe(0);
+  });
+
+  test('reduced motion disables automatic rotation and camera prompts and responds to changes', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    const glb = await makeGlb();
+    await page.route(`**${MODEL_PATH}`, (route) => route.fulfill({ body: glb, contentType: 'model/gltf-binary' }));
+    const figure = await openModel(page, { autoRotate: true });
+    await figure.scrollIntoViewIfNeeded();
+    const viewer = figure.locator('model-viewer');
+    const properties = () => viewer.evaluate((element) => {
+      const model = element as HTMLElement & { loaded?: boolean; autoRotate?: boolean; interactionPrompt?: string };
+      return { loaded: model.loaded, rotate: model.autoRotate, prompt: model.interactionPrompt };
+    });
+    await expect.poll(properties, { timeout: 15_000 }).toMatchObject({ loaded: true, rotate: false, prompt: 'none' });
+    await expect(figure.getByText(/拖曳旋轉/)).toBeVisible();
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await expect.poll(properties).toMatchObject({ loaded: true, rotate: true, prompt: 'auto' });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await expect.poll(properties).toMatchObject({ loaded: true, rotate: false, prompt: 'none' });
+  });
 });
 
 test.describe('preview renders committed article like production', () => {
