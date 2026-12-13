@@ -142,20 +142,22 @@ export default function TutorialListing({ articles, category }: TutorialListingP
               px-1
               py-3
               text-center
-              text-xs
+              text-[0.64rem]
               uppercase
               tracking-[0.14em]
               text-[var(--color-muted)]
-              motion-safe:[transition:color_var(--transition-fast),background-color_var(--transition-fast)]
-              hover:bg-[var(--color-blue)]
-              hover:text-[var(--color-paper)]
-              aria-[current=page]:text-[var(--color-ink)]
+              ${id
+                ? `
+                  motion-safe:[transition:color_var(--transition-fast),background-color_var(--transition-fast)]
+                  hover:bg-[var(--color-blue)]
+                  hover:text-[var(--color-text)]
+                `
+                : 'aria-[current=page]:text-[var(--color-ink)]'}
               aria-[current=page]:after:absolute
               aria-[current=page]:after:inset-x-0
               aria-[current=page]:after:bottom-0
               aria-[current=page]:after:h-1
               aria-[current=page]:after:bg-[var(--color-red)]
-              aria-[current=page]:hover:text-[var(--color-paper)]
               focus-visible:outline-current
               focus-visible:-outline-offset-4
               max-[767px]:flex-1
