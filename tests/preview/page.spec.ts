@@ -278,7 +278,7 @@ test.describe('preview Model3D', () => {
   test('without WebGL2 the poster and description remain and the viewer never loads', async ({ page }) => {
     await page.addInitScript(() => {
       const getContext = HTMLCanvasElement.prototype.getContext;
-      HTMLCanvasElement.prototype.getContext = function (type: string, options?: unknown) {
+      HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, type: string, options?: unknown) {
         if (type.startsWith('webgl')) return null;
         return Reflect.apply(getContext, this, [type, options]);
       } as typeof getContext;
