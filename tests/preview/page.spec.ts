@@ -59,6 +59,14 @@ const MOBILE_FIXTURE_MDX = [
   '## 夾具小節二',
   '',
   '夾具段落二，用於驗證窄視窗下的內文可讀性。',
+  '',
+  '- 確認光線方向',
+  '',
+  '1. 設定快門速度',
+  '',
+  '```js',
+  'const iso = 400;',
+  '```',
   ''
 ].join('\n');
 
@@ -200,7 +208,7 @@ test.describe('preview renders committed article like production', () => {
     await expect(page.locator('[data-preview-article] header')).not.toContainText('1970');
   });
 
-  test('preview renders the article title and section headings without indexing', async ({ page }) => {
+  test('preview renders readable article prose without indexing', async ({ page }) => {
     await page.route(/\/contents\/content\/articles\//, (route) =>
       route.fulfill({
         status: 200,
@@ -213,8 +221,30 @@ test.describe('preview renders committed article like production', () => {
     const article = page.locator('[data-preview-article="preview-mobile-fixture"]');
     await expect(article).toBeVisible({ timeout: 60_000 });
     await expect(article.locator('h1')).toHaveText('行動版夾具標題');
-    await expect(article.locator('[data-preview-body] h2')).toHaveText(MOBILE_FIXTURE_H2);
+    const prose = article.locator('[data-preview-body]');
+    await expect(prose.locator('h2')).toHaveText(MOBILE_FIXTURE_H2);
     await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content', /noindex/);
+
+    await expect.soft(prose.locator('ul li'), 'unordered list marker').toHaveCSS('list-style-type', 'disc', { timeout: 1_000 });
+    await expect.soft(prose.locator('ol li'), 'ordered list marker').toHaveCSS('list-style-type', 'decimal', { timeout: 1_000 });
+    const code = prose.locator('pre code');
+    await expect(code).toContainText('const iso = 400;');
+    const contrast = await code.evaluate((element) => {
+      const channels = (color: string) => color.match(/[\d.]+/g)!.map(Number);
+      const foreground = channels(getComputedStyle(element).color);
+      const background = channels(getComputedStyle(element.closest('pre')!).backgroundColor);
+      const alpha = foreground[3] ?? 1;
+      const blended = background.map((channel, index) => foreground[index] * alpha + channel * (1 - alpha));
+      function luminance(rgb: number[]) {
+        const [red, green, blue] = rgb.map((channel) => channel / 255).map((value) =>
+          value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4
+        );
+        return red * 0.2126 + green * 0.7152 + blue * 0.0722;
+      }
+      const colors = [luminance(blended), luminance(background)];
+      return (Math.max(...colors) + 0.05) / (Math.min(...colors) + 0.05);
+    });
+    expect(contrast, 'fenced code text contrast').toBeGreaterThanOrEqual(4.5);
   });
 
   // STUBBED: both `.mdx` and `.md` legs 404, so the honest 404 path is
