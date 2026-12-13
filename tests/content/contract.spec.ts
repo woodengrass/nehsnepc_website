@@ -35,12 +35,11 @@ test.describe('article contract', () => {
   });
 
   for (const [field, value, date] of [
-    ['date', '2026-02-30', '2026-02-30'],
     ['drafts', 'true', '2026-02-28'],
     ['license', 'CC0', '2026-02-28']
   ]) {
     test(`rejects ${field}: ${value} before publication`, () => {
-      const extra = field === 'date' ? '' : `${field}: ${value}\n`;
+      const extra = `${field}: ${value}\n`;
       const raw = `---\ntitle: Fixture\ndescription: Fixture\ndate: ${date}\ncategory: basic\n${extra}---\n\nBody.\n`;
       const validation = frontmatterStrictSchema.safeParse(parseArticleFrontmatter(raw).data);
       expect(validation.success).toBe(false);

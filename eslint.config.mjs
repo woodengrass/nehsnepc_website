@@ -156,6 +156,7 @@ export default defineConfig([
     'next-env.d.ts',
     '.omo/**',
     '.playwright-mcp/**',
+    '.stryker-tmp/**',
     '.vercel/**',
     'test-results/**',
   ]),

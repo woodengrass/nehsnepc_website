@@ -1,7 +1,7 @@
 import { test, expect, SYNTHETIC_EMAIL } from './fixtures';
 import { WEB3FORMS_ENDPOINT } from '../../lib/contact/request';
 
-test('harness baseline renders Contact without loading captcha before modal opens', async ({ page, contact }) => {
+test('Contact does not load captcha before the request dialog opens', async ({ page, contact }) => {
   // Given: provider routes are installed before navigation.
   await page.goto('/contact');
   // When: the Contact surface is rendered without opening the request modal.
@@ -12,7 +12,7 @@ test('harness baseline renders Contact without loading captcha before modal open
   await expect(page.locator('#shoot-request-dialog')).toHaveCount(0);
 });
 
-test('harness baseline explicitly denies an unregistered provider POST', async ({ page, contact }) => {
+test('the offline contact fixture denies an unregistered provider POST', async ({ page, contact }) => {
   // Given: no response has been registered and only synthetic data is used.
   await page.goto('/contact');
   // When: a browser POST reaches the deny-by-default provider route.

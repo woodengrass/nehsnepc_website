@@ -80,7 +80,7 @@ cp .env.example .env.local
 | `npm run images:articles` | 只產生文章衍生圖（建置準備與 dev 監看也會執行）。 |
 | `npm run models:build` | 改過 `assets/models/` 的 GLB 後執行。輸出最佳化檔案到 `public/models/opt/`。 |
 
-發布順序：
+發布順序（截圖檢查需要啟動 Docker）：
 
 ```bash
 pnpm install --frozen-lockfile

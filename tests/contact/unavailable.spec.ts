@@ -1,8 +1,7 @@
 import { test, expect } from './fixtures';
 
-test('missing-key: actual empty-key harness offers Email without captcha or POST', async ({ page, contact }, info) => {
-  // Given: task-3 unconfigured launcher (or CONTACT_UNCONFIGURED production selection)
-  // supplies the actual empty build-time key; no runtime config is injected.
+test('without a Web3Forms key, visitors can use Email without captcha or a provider request', async ({ page, contact }, info) => {
+  // The unconfigured dev server or production build supplies the empty key.
   await page.addInitScript(() => Object.defineProperty(navigator, 'clipboard', {
     value: { writeText: async (text: string) => { sessionStorage.setItem('copied-email', text); } },
   }));

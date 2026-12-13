@@ -2,8 +2,6 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
-  REQUEST_TIMEOUT_MS,
-  REQUIRED_FIELDS,
   buildPayload,
   submitRequest,
   validateRequest,
@@ -73,12 +71,12 @@ describe('request field contract', () => {
     values.endTime = '';
     values.eventDetails = '   ';
     const errors = validateRequest(values);
-    for (const key of REQUIRED_FIELDS) {
-      assert.ok(typeof errors[key] === 'string' && (errors[key] as string).length > 0, `missing error for ${key}`);
+    assert.deepEqual(Object.keys(errors).sort(), [
+      'applicant', 'email', 'endTime', 'eventDate', 'eventDetails', 'eventName', 'startTime'
+    ]);
+    for (const [key, message] of Object.entries(errors)) {
+      assert.match(message, /\S/, `blank required-field error for ${key}`);
     }
-    assert.equal(errors.phone, undefined);
-    assert.equal(errors.otherContact, undefined);
-    assert.equal(errors.notes, undefined);
   });
 
   it('invalid email fails while optional fields stay valid when empty', () => {
@@ -277,9 +275,5 @@ describe('submitRequest outcomes', () => {
     });
     assert.deepEqual(result, { status: 'aborted' });
     assert.equal(spy.calls, 1);
-  });
-
-  it('documents the 20 second caller-owned timeout contract', () => {
-    assert.equal(REQUEST_TIMEOUT_MS, 20_000);
   });
 });

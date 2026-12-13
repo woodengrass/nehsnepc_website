@@ -83,7 +83,7 @@ origins get a redacted 403. Full rules and runbooks live in
 | `pnpm test:content` | Content contract: validator + contract spec (fast, no server). |
 | `pnpm test:admin` | Admin workflow: static guards, then loopback browser specs, then the draft/publish orchestrator with production smoke (each phase manages and tears down its own server). |
 
-Release sequence:
+Release sequence (start Docker for the screenshot checks):
 
 ```bash
 pnpm install --frozen-lockfile

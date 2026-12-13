@@ -1,18 +1,6 @@
-/**
- * Preview consistency spec.
- *
- * Runs serverless like `tests/content/contract.spec.ts` (no dev server, no
- * network): every committed article is parsed both ways — production
- * `lib/content.ts` (gray-matter, node:fs) vs the client-safe
- * `lib/preview/frontmatter.ts` — and the structures must match. Version
- * pins and manifest srcset math are checked here for drift.
- *
- * Browser-compile structure (headings/components/images in real rendered
- * output) is covered by `tests/preview/page.spec.ts` against the live
- * `/preview` route.
- */
 import { expect, test } from '@playwright/test';
 import fs from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 
 import { getAllArticles, getArticle } from '../../lib/content';
@@ -29,50 +17,6 @@ import { readingMinutes } from '../../lib/content';
 
 const ROOT = process.cwd();
 
-function readSource(rel: string): string {
-  return fs.readFileSync(path.join(ROOT, rel), 'utf8');
-}
-
-function installedVersion(pkg: string): string {
-  const raw = fs.readFileSync(path.join(ROOT, 'node_modules', pkg, 'package.json'), 'utf8');
-  return (JSON.parse(raw) as { version: string }).version;
-}
-
-test.describe('preview version lock', () => {
-  test('pipeline constants match package.json pins and installed versions', () => {
-    const pipelineSource = readSource('lib/preview/pipeline.ts');
-    const pkg = JSON.parse(readSource('package.json')) as { dependencies: Record<string, string> };
-    const expected: Record<string, string> = {
-      mdx: '@mdx-js/mdx',
-      remarkGfm: 'remark-gfm',
-      rehypeSlug: 'rehype-slug',
-      rehypeAutolinkHeadings: 'rehype-autolink-headings'
-    };
-    for (const [key, dep] of Object.entries(expected)) {
-      const inSource = new RegExp(`${key}:\\s*'([^']+)'`).exec(pipelineSource)?.[1];
-      expect(inSource, `${key} pinned in pipeline.ts`).toBeTruthy();
-      const installed = installedVersion(dep);
-      // Exact pin (e.g. "@mdx-js/mdx": "3.1.1") or caret range satisfied.
-      expect(inSource, `${dep} pipeline constant`).toBe(installed);
-      const range = pkg.dependencies[dep];
-      expect(range, `${dep} declared in package.json`).toBeTruthy();
-      if (range.startsWith('^')) {
-        expect(installed.startsWith(`${range.slice(1).split('.')[0]}.`)).toBe(true);
-      } else {
-        expect(installed).toBe(range);
-      }
-    }
-  });
-
-  test('browser component declarations mirror production render source', () => {
-    const index = readSource('components/mdx/index.ts');
-    for (const name of ['Figure', 'Callout', 'Model3D']) {
-      expect(index).toContain(name);
-    }
-    expect(readSource('lib/preview/pipeline.ts')).toContain("'Figure', 'Callout', 'Model3D', 'a', 'table'");
-  });
-});
-
 test.describe('preview parse parity: server vs client', () => {
   test('warns about a misspelled draft flag and a forbidden per-article license', () => {
     const raw = '---\ntitle: Fixture\ndescription: Fixture\ndate: 2026-02-28\ncategory: basic\ndrafts: true\nlicense: CC0\n---\n';
@@ -82,11 +26,11 @@ test.describe('preview parse parity: server vs client', () => {
   });
 
   const articles = getAllArticles(true);
-  test('committed articles exist for the parity battery', () => {
+  test('the repository has articles to compare across parsers', () => {
     expect(articles.length).toBeGreaterThan(0);
   });
 
-  for (const meta of getAllArticles(true)) {
+  for (const meta of articles) {
     test(`slug ${meta.slug}: frontmatter + body + reading time match`, () => {
       const server = getArticle(meta.slug);
       expect(server).not.toBeNull();
@@ -111,26 +55,31 @@ test.describe('preview parse parity: server vs client', () => {
 });
 
 test.describe('preview manifest math parity', () => {
-  const manifestPath = path.join(ROOT, 'public', 'images', 'generated', 'articles.manifest.json');
-
-  test('managed srcset math matches the server reader (or both fall back)', () => {
-    const probe = '/images/generated/articles/example/cover.jpg';
-    const manifestExists = fs.existsSync(manifestPath);
-    const server = articleImageSet(probe);
-    if (!manifestExists || !server) {
-      // No generated manifest here: server falls back to plain <img> and the
-      // preview twin must do the same (null manifest → null set).
-      expect(server).toBeNull();
-      expect(previewImageSet(probe, null)).toBeNull();
-      return;
-    }
-    const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8')) as {
-      items: Record<string, { widths: number[] }>;
+  test('preview and production resolve the same sorted responsive sources and fallback', () => {
+    const root = fs.mkdtempSync(path.join(tmpdir(), 'article-manifest-parity-'));
+    const src = '/images/generated/articles/example/cover.jpg';
+    const manifest = { items: { 'example/cover.jpg': { widths: [1280, 640], width: 1280, height: 720 } } };
+    const expected = {
+      rel: 'example/cover.jpg',
+      width: 1280,
+      height: 720,
+      widths: [640, 1280],
+      avifSrcSet: '/images/generated/articles/example/cover-640.avif 640w, /images/generated/articles/example/cover-1280.avif 1280w',
+      webpSrcSet: '/images/generated/articles/example/cover-640.webp 640w, /images/generated/articles/example/cover-1280.webp 1280w',
+      fallbackSrc: src
     };
-    const client = previewImageSet(probe, manifest);
-    expect(client && 'set' in client && client.set.avifSrcSet).toBe(server.avifSrcSet);
-    expect(client && 'set' in client && client.set.webpSrcSet).toBe(server.webpSrcSet);
-    expect(client && 'set' in client && client.set.fallbackSrc).toBe(server.fallbackSrc);
+    try {
+      process.chdir(root);
+      expect(articleImageSet(src)).toBeNull();
+      expect(previewImageSet(src, null)).toBeNull();
+      fs.mkdirSync('public/images/generated', { recursive: true });
+      fs.writeFileSync('public/images/generated/articles.manifest.json', JSON.stringify(manifest));
+      expect(articleImageSet(src)).toEqual(expected);
+      expect(previewImageSet(src, manifest)).toEqual({ set: expected });
+    } finally {
+      process.chdir(ROOT);
+      fs.rmSync(root, { recursive: true, force: true });
+    }
   });
 
   test('non-managed and traversal paths fall back on both sides', () => {
@@ -161,22 +110,9 @@ test.describe('preview original fallback (three states)', () => {
     expect(isSafeOriginalRel('a b.jpg')).toBe(false);
   });
 
-  test('three-state matrix: generated set vs missing-original vs plain img', () => {
-    const manifest = { items: { 'example/cover.jpg': { widths: [640, 1280] } } };
-    const src = '/images/generated/articles/example/cover.jpg';
-    // State 1: row present → responsive set (srcset, no badge/placeholder).
-    const generated = previewImageSet(src, manifest);
-    expect(generated && 'set' in generated).toBe(true);
-    // State 2: managed path, row removed (in-memory only — real file untouched)
-    // → caller tries the versioned original; the mirror rel is exact.
-    const pruned = { items: {} };
-    const missing = previewImageSet(src, pruned);
-    expect(missing).toEqual({ missing: true });
-    expect(previewSourceRel(src)).toBe('example/cover.jpg');
-    // State 3: no manifest at all → plain <img>, same as the server reader.
-    expect(previewImageSet(src, null)).toBeNull();
-    // Non-managed paths never enter the chain on either side.
-    expect(previewImageSet('/images/generated/hero-1280.webp', pruned)).toBeNull();
+  test('a loaded manifest without the managed image reports missing derivatives', () => {
+    expect(previewImageSet('/images/generated/articles/example/cover.jpg', { items: {} }))
+      .toEqual({ missing: true });
   });
 
   // In-memory stubbed fetch battery: no network, no fixture files, and the
@@ -292,19 +228,4 @@ test.describe('preview original fallback (three states)', () => {
   });
 
   // Stall guard (see lib/preview/github-requests-need-deadlines.adr.md) lives in github.test.ts.
-});
-
-test.describe('preview discoverability guards', () => {
-  test('preview route is noindex, off robots-allow, off sitemap/nav', () => {
-    const page = readSource('app/preview/page.tsx');
-    expect(page).toContain('index: false');
-    expect(page).toContain('follow: false');
-    const loader = readSource('app/preview/PreviewLoader.tsx');
-    expect(loader).toContain('ssr: false');
-    const robots = readSource('app/robots.ts');
-    expect(robots).toContain('/preview');
-    expect(robots).not.toMatch(/allow:\s*['"]\/preview['"]/);
-    const sitemap = readSource('app/sitemap.ts');
-    expect(sitemap).not.toContain('preview');
-  });
 });

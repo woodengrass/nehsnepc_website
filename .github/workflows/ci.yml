@@ -18,22 +18,70 @@ defaults:
     shell: bash
 
 jobs:
-  check:
-    name: Project checks
+  site:
+    name: Lint, content, preview and About
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v7.0.1
+      - &checkout
+        uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
-      - uses: pnpm/action-setup@v6.1.1
-      - uses: actions/setup-node@v7.2.0
+      - &pnpm
+        uses: pnpm/action-setup@v6.1.1
+      - &node
+        uses: actions/setup-node@v7.2.0
         with:
           node-version-file: package.json
           cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm exec playwright install --with-deps chromium
-      - run: pnpm check
+      - &install
+        run: pnpm install --frozen-lockfile
+      - &chromium
+        run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm check:site
+
+  production:
+    name: Production builds and contact
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - *checkout
+      - *pnpm
+      - *node
+      - *install
+      - *chromium
+      - run: pnpm check:production
+
+  admin:
+    name: Admin editor and publication
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - *checkout
+      - *pnpm
+      - *node
+      - *install
+      - *chromium
+      - run: pnpm test:admin
+
+  contact:
+    name: Contact development and unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - *checkout
+      - *pnpm
+      - *node
+      - *install
+      - *chromium
+      - run: pnpm test:contact
+
+  golden:
+    name: Accepted appearance
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - *checkout
       - name: Accepted appearance
         id: golden
         run: bash scripts/test_golden.sh
@@ -56,10 +104,32 @@ jobs:
           persist-credentials: false
       - env:
           BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
-          if ! git diff --quiet "$BASE"...HEAD -- tests/golden/; then
-            if [[ -z "$(git log --format=%B -1 --grep='^Spec-change:' "$BASE"..HEAD)" ]]; then
+          changed=$(git diff --name-only "$BASE...$PR_HEAD" -- tests/golden/)
+          if [[ -n "$changed" ]]; then
+            spec_change=$(git log --format=%B -1 --grep='^Spec-change:' "$BASE..$PR_HEAD")
+            if [[ -z "$spec_change" ]]; then
               echo "::error::golden references changed without a Spec-change: line"
               exit 1
             fi
           fi
+
+  check:
+    name: Project checks
+    if: always()
+    needs: [site, production, admin, contact, golden, spec-guard]
+    permissions: {}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require all applicable checks
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          jq 'map_values(.result)' <<< "$RESULTS"
+          jq -e --arg event "$GITHUB_EVENT_NAME" '
+            all(to_entries[];
+              .value.result == "success" or
+              (.key == "spec-guard" and $event == "push" and .value.result == "skipped"))
+          ' <<< "$RESULTS"
