@@ -167,10 +167,10 @@ docs/                   Maintained technical reference, one document per area
 
 ## Licensing
 
-- Source code: MIT — see [`LICENSE`](./LICENSE).
-- Photographs: © NEHS Photography Club, all rights reserved, except five About
-  satellite images (`06`–`10`) used under the Unsplash License with attribution.
-- Tutorial articles: CC BY-SA 4.0.
+- The site's own source code: MIT — see [`LICENSE`](./LICENSE).
+- Club photographs, logo and graphics: © NEHS Photography Club, all rights
+  reserved. Third-party photographs follow their source licenses.
+- Article text in all categories: CC BY-SA 4.0.
 
 Full map and Unsplash credits: [`LICENSING.md`](./LICENSING.md) and the
 [`/licensing`](https://nehsnepc.com/licensing) page.

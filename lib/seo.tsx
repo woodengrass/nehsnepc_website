@@ -1,3 +1,4 @@
+import { ARTICLE_LICENSE } from './article-license';
 import type { ArticleMeta } from './content';
 
 export const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL ?? 'https://nehsnepc.com';
@@ -67,7 +68,7 @@ export function articleJsonLd(article: ArticleMeta & { description: string }): J
     mainEntityOfPage: absoluteUrl(`/tutorial/${article.slug}`),
     articleSection: category,
     keywords: article.tags.join(', '),
-    license: 'https://creativecommons.org/licenses/by-sa/4.0/',
+    license: ARTICLE_LICENSE.canonicalUrl,
     image: article.cover ? absoluteUrl(article.cover) : undefined
   };
 }

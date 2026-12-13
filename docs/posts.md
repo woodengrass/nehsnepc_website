@@ -14,7 +14,7 @@ Two draft defaults coexist by design: hand-written files default to published, w
 
 The read-only browser preview lets editors review saved branch commits without waiting for a Vercel build. The repository is public, so preview needs neither editor sign-in nor a server render endpoint. The separate browser renderer must stay version-locked to production: use the same MDX compiler and plugin versions and preserve rendering parity when plugins or article components change. Preview covers use the committed original from the selected branch because a cover can change without changing its path, and the deployed manifest cannot verify a content match.
 
-Articles release under CC BY-SA 4.0. The detail route carries the license notice and structured-data license together.
+Article text in every category is released under CC BY-SA 4.0. Covers and inline images follow their own licenses; see [LICENSING.md](../LICENSING.md). The detail route carries the text license notice and structured-data license together.
 
 ## External Contracts
 
@@ -22,7 +22,7 @@ The green-build self-merge workflow is an editorial convention today. GitHub bra
 
 ## History
 
-Legacy article media paths were fully migrated to managed `/images/generated/articles/<slug>/` paths; every legacy path now fails validation. The two earliest articles reuse club originals byte-identically (see `LICENSING.md`).
+Legacy article media paths were fully migrated to managed `/images/generated/articles/<slug>/` paths; every legacy path now fails validation. The migration copied club originals byte for byte (see [LICENSING.md](../LICENSING.md)).
 
 ## Runbook
 

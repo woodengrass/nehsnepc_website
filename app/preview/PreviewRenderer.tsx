@@ -11,6 +11,7 @@ import { useEffect, useState } from 'react';
 import Callout from '@/components/mdx/Callout';
 import MDXLink from '@/components/mdx/MDXLink';
 import Model3D from '@/components/mdx/Model3D';
+import { ARTICLE_LICENSE, ARTICLE_LICENSE_NOTICE } from '@/lib/article-license';
 import { formatDate } from '@/lib/format';
 import { compilePreviewBody } from '@/lib/preview/pipeline';
 import { fetchCommittedImageOriginal } from '@/lib/preview/github';
@@ -516,9 +517,9 @@ export default function PreviewRenderer({ slug, branch, parsed }: PreviewRendere
           text-[var(--color-muted)]
         `}
         >
-          本文以創用 CC 姓名標示-相同方式分享 4.0 授權釋出，歡迎分享與改作，需標示出處並以相同授權釋出。
+          {ARTICLE_LICENSE_NOTICE}
           <a
-            href="https://creativecommons.org/licenses/by-sa/4.0/deed.zh-hant"
+            href={ARTICLE_LICENSE.summaryUrl}
             target="_blank"
             rel="noopener noreferrer"
             className={`
@@ -527,17 +528,17 @@ export default function PreviewRenderer({ slug, branch, parsed }: PreviewRendere
               underline-offset-4
             `}
           >
-            授權全文
+            授權摘要
           </a>
           <Link
-            href="/licensing"
+            href="/licensing#articles"
             className={`
             ml-4
             underline
             underline-offset-4
           `}
           >
-            全站授權方式
+            文章授權方式
           </Link>
         </p>
         <p className="mt-6 text-[0.78rem] leading-[1.9] tracking-[0.04em] text-[var(--color-muted)]">
