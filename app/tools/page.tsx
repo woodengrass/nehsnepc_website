@@ -17,12 +17,8 @@ const CARD_WRAPPER = `
 `;
 
 const ARTICLE_BASE = `
-  relative
   grid
   min-h-full
-  grid-rows-[auto_auto_1fr_auto]
-  overflow-hidden
-  p-4
   text-[var(--color-text)]
   transition-[background-color,color]
   duration-[260ms]
@@ -51,6 +47,11 @@ const DESC_AVAILABLE = `
 `;
 
 export default function ToolsPage() {
+  const isSingleTool = TOOLS.length === 1;
+  const imageSizes = isSingleTool
+    ? 'auto, (width < 767px) 100vw, 50vw'
+    : 'auto, (width < 767px) 100vw, (width < 980px) 50vw, 33vw';
+
   return (
     <main className={`
       relative
@@ -80,13 +81,13 @@ export default function ToolsPage() {
       <header className={`
         relative
         grid
-        min-h-[42vh]
+        min-h-[clamp(12rem,28vh,17rem)]
         grid-cols-12
         border-y
         border-[var(--color-line)]
         max-[767px]:block
         max-[767px]:min-h-0
-        max-[767px]:pb-8
+        max-[767px]:pb-5
       `}>
         <p className={`
           col-span-3
@@ -110,7 +111,7 @@ export default function ToolsPage() {
           font-medium
           tracking-[-0.07em]
           max-[980px]:col-end-9
-          max-[767px]:mt-18
+          max-[767px]:mt-9
           max-[767px]:text-[clamp(4rem,23vw,6.3rem)]
         `}>
           Tools
@@ -127,109 +128,128 @@ export default function ToolsPage() {
           leading-[1.8]
           text-[var(--color-muted)]
           max-[980px]:col-start-9
-          max-[767px]:mt-10
+          max-[767px]:mt-6
           max-[767px]:border-t
           max-[767px]:border-l-0
           max-[767px]:pt-4
           max-[767px]:pb-0
           max-[767px]:pl-0
         `}>
-          攝影的實用小工具，幫助你更有效率地試算與記錄。
+          外拍時可直接使用的攝影試算工具。
         </p>
       </header>
 
       <div
         className={`
-          mt-8
+          mt-5
           flex
           justify-between
+          gap-x-3
           border-y
           border-[var(--color-line)]
-          py-[0.8rem]
-          text-[0.62rem]
-          tracking-[0.12em]
+          py-3
+          text-sm
+          tracking-[0.06em]
           text-[var(--color-muted)]
           uppercase
-          max-[767px]:mt-[1.4rem]
         `}
-        role="status"
       >
         <span>Utility index / 工具索引</span>
-        <span>{String(TOOLS.length).padStart(2, '0')} modules</span>
+        <span className="shrink-0">{TOOLS.length} {isSingleTool ? 'tool' : 'tools'}</span>
         <span className={`
           max-[767px]:hidden
         `}>
-          選擇卡片以查看工具狀態
+          選擇可用工具即可開啟
         </span>
       </div>
 
       <div className={`
-        mt-20
+        mt-6
         grid
-        grid-cols-3
         border-t
         border-l
         border-[var(--color-line)]
-        max-[980px]:grid-cols-2
-        max-[767px]:mt-12
-        max-[767px]:grid-cols-1
+        ${isSingleTool ? 'grid-cols-1' : 'grid-cols-3 max-[980px]:grid-cols-2 max-[767px]:grid-cols-1'}
       `}>
         {TOOLS.map((tool, index) => {
           const isAvailable = tool.status === 'available';
           const card = (
-            <article className={`${ARTICLE_BASE} ${isAvailable ? ARTICLE_AVAILABLE : ''}`}>
-              <span className={`
-                absolute
-                top-4
-                right-4
-                z-[2]
-                min-w-[2.2rem]
-                bg-[var(--color-bg)]
-                px-[0.4rem]
-                py-[0.3rem]
-                text-center
-                text-[0.62rem]
-                tracking-[0.1em]
-                text-[var(--color-text)]
-              `} aria-hidden="true">
-                {String(index + 1).padStart(2, '0')}
-              </span>
+            <article className={`
+              ${ARTICLE_BASE}
+              ${isAvailable ? ARTICLE_AVAILABLE : ''}
+              ${isSingleTool ? 'min-[767px]:grid-cols-2' : 'grid-rows-[auto_1fr]'}
+            `}>
+              <div className={`
+                flex min-w-0 flex-col p-4
+                ${isSingleTool ? 'min-[767px]:self-center min-[767px]:p-[clamp(1.5rem,4vw,4rem)]' : ''}
+              `}>
+                <div className="mb-3 flex items-start justify-between gap-3">
+                  <h2 id={`tool-${tool.id}-title`} className={`
+                    text-[clamp(1.35rem,2vw,1.8rem)]
+                    leading-[1.35]
+                    font-semibold
+                  `}>
+                    {tool.title}
+                  </h2>
+                  <span className={`
+                    shrink-0
+                    border border-[var(--color-line)]
+                    px-2 py-1
+                    text-xs
+                    tracking-[0.1em]
+                  `} aria-hidden="true">
+                    {String(index + 1).padStart(2, '0')}
+                  </span>
+                </div>
+                <p id={`tool-${tool.id}-description`} className={`${DESC_BASE} ${isAvailable ? DESC_AVAILABLE : ''} mb-5`}>
+                  {tool.description}
+                </p>
+                <span className={`
+                  mt-auto
+                  flex
+                  items-baseline
+                  justify-between
+                  gap-3
+                  border-t
+                  border-[var(--color-line)]
+                  pt-3
+                  tracking-[0.08em]
+                `}>
+                  <span>{isAvailable ? '開啟' : '建置中'} {isAvailable && <span aria-hidden="true">→</span>}</span>
+                  <span className="text-sm uppercase">{isAvailable ? 'Open' : 'In progress'}</span>
+                </span>
+              </div>
               <div className={`
                 relative
-                -mx-4
-                -mt-4
-                mb-6
+                self-start
                 aspect-[4/3]
                 overflow-hidden
                 bg-[var(--color-surface)]
+                ${isSingleTool ? '' : 'order-first'}
               `}>
                 <picture className="block h-full w-full">
                   <source
                     type="image/avif"
                     srcSet={tool.imageAvifSrcSet}
-                    sizes={tool.imageSizes}
+                    sizes={imageSizes}
                   />
                   <source
                     type="image/webp"
                     srcSet={tool.imageWebpSrcSet}
-                    sizes={tool.imageSizes}
+                    sizes={imageSizes}
                   />
                   <img
                     className={`
-                      h-[108%]
-                      w-[108%]
-                      max-w-none
-                      -translate-x-[3%]
-                      -translate-y-[3%]
-                      object-cover
+                      h-full
+                      w-full
+                      object-contain
                       grayscale
                       contrast-[1.12]
                       brightness-[0.72]
-                      transition-[filter,transform]
+                      transition-[filter]
                       duration-700
                       ease-[cubic-bezier(0.22,1,0.36,1)]
                       motion-reduce:transition-none
-                      group-hover:translate-x-0
                       group-hover:grayscale-[0.15]
                       group-hover:contrast-[1.05]
                       group-hover:brightness-[0.85]
@@ -255,32 +275,6 @@ export default function ToolsPage() {
                   group-hover:opacity-18
                 `} aria-hidden="true" />
               </div>
-              <h2 id={`tool-${tool.id}-title`} className={`
-                mb-3
-                text-[clamp(1.35rem,2vw,1.8rem)]
-                leading-[1.35]
-                font-semibold
-              `}>
-                {tool.title}
-              </h2>
-              <p id={`tool-${tool.id}-description`} className={`${DESC_BASE} ${isAvailable ? DESC_AVAILABLE : ''}`}>
-                {tool.description}
-              </p>
-              <span className={`
-                mt-8
-                flex
-                justify-between
-                border-t
-                border-current
-                pt-[0.85rem]
-                text-[0.65rem]
-                tracking-[0.15em]
-                uppercase
-                opacity-60
-              `}>
-                <span>{isAvailable ? '開啟' : '建置中'} {isAvailable && <span className="font-normal" aria-hidden="true">→</span>}</span>
-                <span>{isAvailable ? 'Open' : 'In progress'}</span>
-              </span>
             </article>
           );
           return tool.status === 'available' ? (
