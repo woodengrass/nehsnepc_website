@@ -61,6 +61,7 @@ export default function ShootRequestForm({
   const attempt = useRef<{ controller: AbortController; timer: ReturnType<typeof setTimeout> } | null>(null);
   const fields = useRef<Partial<Record<FieldKey, HTMLInputElement | HTMLTextAreaElement>>>({});
   const resultHeading = useRef<HTMLHeadingElement>(null);
+  const errorRegion = useRef<HTMLDivElement>(null);
   const focusApplicant = useRef(false);
   const dirty = botcheck || REQUEST_FIELDS.some(({ key }) => values[key] !== '');
   const dateWarning = getEventDateWarning(values.eventDate);
@@ -112,8 +113,13 @@ export default function ShootRequestForm({
     }
     if (state.status !== 'accepted' && state.status !== 'error') return;
     const firstInvalid = state.status === 'error' ? state.field : undefined;
-    if (firstInvalid) fields.current[firstInvalid]?.focus();
-    else resultHeading.current?.focus();
+    if (firstInvalid) {
+      fields.current[firstInvalid]?.focus();
+      return;
+    }
+    const hasEmailActions = state.status === 'error' && state.kind === 'provider';
+    resultHeading.current?.focus({ preventScroll: hasEmailActions });
+    if (hasEmailActions) errorRegion.current?.scrollIntoView({ block: 'nearest', behavior: 'instant' });
   }, [state]);
 
   const revalidateField = (field: (typeof REQUEST_FIELDS)[number], value: string) => {
@@ -258,6 +264,13 @@ export default function ShootRequestForm({
                 })}
               </fieldset>
               <div hidden><input type="checkbox" name="botcheck" checked={botcheck} tabIndex={-1} onChange={(event) => setBotcheck(event.target.checked)} /></div>
+              {state.status === 'error' ? (
+                // Keep the recovery message in place while the captcha reloads below it.
+                <div ref={errorRegion} className="scroll-my-2 space-y-2">
+                  <div role="alert"><h3 ref={resultHeading} tabIndex={-1} className="text-base leading-relaxed">{state.message}</h3></div>
+                  {state.kind === 'provider' ? <ContactEmailActions /> : null}
+                </div>
+              ) : null}
               <fieldset className="min-w-0 space-y-3">
                 <legend className="sr-only">人機驗證</legend>
                 <ShootRequestCaptcha
@@ -276,8 +289,6 @@ export default function ShootRequestForm({
                   </p>
                   <p className="text-[var(--color-muted)]">關閉後，尚未送出的內容將不會保留。停止等待不代表已取消送出。</p>
                 </div>
-                {state.status === 'error' ? <div role="alert"><h3 ref={resultHeading} tabIndex={-1} className="text-base leading-relaxed">{state.message}</h3></div> : null}
-                {state.status === 'error' && state.kind === 'provider' ? <ContactEmailActions /> : null}
                 {state.status === 'submitting' ? <p role="status">送出中…</p> : null}
                 <div className="flex">
                   <button type="submit" disabled={state.status === 'submitting'} aria-describedby={!captchaToken ? 'shoot-request-captcha-help' : undefined} className={`${ACTION} bg-[var(--color-red)] text-[var(--color-paper)] hover:bg-[var(--color-ink)]`}>{state.status === 'submitting' ? '送出中…' : '送出申請'}</button>

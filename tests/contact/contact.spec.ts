@@ -141,7 +141,7 @@ for (const [outcome, label, message] of [
     await expect(page.getByRole('heading', { name: message })).toBeFocused();
     await expect(page.getByRole('dialog').getByRole('link', { name: 'contact@nehsnepc.com' }))
       .toHaveAttribute('href', 'mailto:contact@nehsnepc.com');
-    await expect(page.getByRole('dialog').getByRole('button', { name: '複製 Email' })).toBeVisible();
+    await expect(page.getByRole('dialog').getByRole('button', { name: '複製 Email' })).toBeInViewport({ ratio: 1 });
     if (outcome === 'stalled') await page.screenshot({ path: `${E}/last-two-stalled-timeout-${info.project.name}.png` });
     await expect(field(page, 'eventDetails')).toHaveValue(values.eventDetails); await expect(field(page, 'applicant')).toHaveValue(values.applicant);
     await page.clock.fastForward(30_000); expect(contact.requests).toHaveLength(1);
