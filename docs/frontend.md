@@ -12,9 +12,9 @@ The project uses native `<picture>` and `<img>` rather than `next/image` in most
 
 Body classes identify the owners of global scroll locks (`menu-open`, `has-modal`, `is-focus-locked`). The navigation lock also applies to the document element, so the viewport stays still while the menu itself can scroll. Every client component that sets a lock must remove it during cleanup, including failed initialization and React Strict Mode remounts.
 
-Separate wrappers let admin surfaces suppress site chrome with CSS and no layout JavaScript. The closed navigation trigger scrolls with the page header, leaving reading content unobstructed. On the home and About opening compositions it occupies a clear area without changing the height of the first screen; on About that area is between the two viewfinder readouts.
+Separate wrappers let admin surfaces suppress site chrome with CSS and no layout JavaScript. The fixed navigation trigger overlays the top-right corner and reserves no header space. The menu centers its English destination list and can scroll in short viewports.
 
-Keyboard focus uses a two-tone indicator because controls can appear on paper, ink, navy and photography.
+The shared keyboard focus indicator is a single ink outline.
 
 ## External Contracts
 

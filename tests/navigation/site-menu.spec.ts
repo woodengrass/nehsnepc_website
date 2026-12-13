@@ -1,5 +1,17 @@
 import { expect, test } from '@playwright/test';
 
+test('the menu stays reachable while reading and shows English destinations only', async ({ page }) => {
+  await page.goto('/licensing');
+  const open = page.getByRole('button', { name: '開啟選單' });
+  await page.keyboard.press('End');
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(200);
+  await expect(open).toBeInViewport({ ratio: 1 });
+
+  await open.click();
+  const links = page.getByRole('dialog', { name: '網站導覽' }).getByRole('link');
+  await expect(links).toHaveText(['Home', 'About', 'Tutorial', 'Tools', 'Contact']);
+});
+
 test('the open menu prevents wheel scrolling of the page', async ({ page }) => {
   await page.goto('/licensing');
   const open = page.getByRole('button', { name: '開啟選單' });

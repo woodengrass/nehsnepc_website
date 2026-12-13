@@ -75,7 +75,6 @@ export default function SiteNavMenu() {
 
   return (
     <div
-      className="site-nav"
       ref={menuRef}
       onKeyDown={menuOpen ? undefined : (event) => event.stopPropagation()}
       onWheel={menuOpen ? (event) => event.stopPropagation() : undefined}
@@ -103,8 +102,8 @@ export default function SiteNavMenu() {
         aria-hidden={!menuOpen}
         inert={!menuOpen}
       >
-        <nav className="mx-auto my-auto flex shrink-0 flex-col gap-6" aria-label="網站主要導覽">
-          {SITE_NAV_PAGES.map(({ href, title, localized, prefetch }, index) => {
+        <nav className="mx-auto my-auto flex shrink-0 flex-col gap-8" aria-label="網站主要導覽">
+          {SITE_NAV_PAGES.map(({ href, title, prefetch }, index) => {
             const active = pathname === href || pathname.startsWith(`${href}/`);
 
             return (
@@ -127,7 +126,6 @@ export default function SiteNavMenu() {
                 }}
               >
                 <span lang="en">{title}</span>
-                <span className="text-base font-medium tracking-normal">{localized}</span>
               </Link>
             );
           })}
