@@ -5,14 +5,11 @@ import type { RefObject } from 'react';
 import type HCaptchaInstance from '@hcaptcha/react-hcaptcha';
 import { HCAPTCHA_SITEKEY } from '@/lib/contact/config';
 
-export type ShootRequestCaptchaSlot = {
+type CaptchaProps = {
   readonly onVerify: (token: string) => void;
   readonly onInvalidate: () => void;
   readonly resetKey: number;
   readonly submitting: boolean;
-  readonly loadCaptcha: () => Promise<typeof import('@hcaptcha/react-hcaptcha')>;
-};
-type CaptchaProps = ShootRequestCaptchaSlot & {
   readonly captchaRef: RefObject<HCaptchaInstance | null>;
   readonly onRetry: () => void;
   readonly onChallengeOpenChange: (open: boolean) => void;
@@ -23,7 +20,7 @@ const SERVICE_ERROR = '驗證服務無法載入，請稍後重試，或改用 Em
 // loader shares its promise per window and evicts failed loads; cleanup removes
 // failed script tags. Never inject another SDK or delete its global ourselves.
 export function ShootRequestCaptcha({
-  loadCaptcha, captchaRef, resetKey, submitting, onVerify, onInvalidate,
+  captchaRef, resetKey, submitting, onVerify, onInvalidate,
   onRetry, onChallengeOpenChange,
 }: CaptchaProps) {
   const [HCaptcha, setHCaptcha] = useState<typeof import('@hcaptcha/react-hcaptcha').default | null>(null);
@@ -42,13 +39,13 @@ export function ShootRequestCaptcha({
   const failLoading = useEffectEvent(fail);
   useEffect(() => {
     let active = true;
-    void loadCaptcha().then(
+    void import('@hcaptcha/react-hcaptcha').then(
       (module) => { if (active) setHCaptcha(() => module.default); },
       // Import rejection is an external chunk-loading boundary, just like SDK failure.
       () => { if (active) failLoading(); },
     );
     return () => { active = false; };
-  }, [loadCaptcha]);
+  }, []);
   const enable = () => { if (!failed.current) setReady(true); };
   const expire = () => {
     onInvalidate();

@@ -4,35 +4,16 @@
 // SDK lifecycle is isolated in ShootRequestCaptcha, and task 7 owns integration tests before further extraction.
 
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react';
-import type { FormEvent, ReactNode } from 'react';
-import { getContactConfig } from '@/lib/contact/config';
+import type { FormEvent } from 'react';
+import { CONTACT_EMAIL, getContactConfig } from '@/lib/contact/config';
 import {
-  FIELD_ORDER, REQUIRED_FIELDS, NOTICES_INTRO, NOTICES, REQUEST_TIMEOUT_MS,
-  validateRequest, buildPayload, submitRequest,
+  EMPTY_REQUEST_VALUES, REQUEST_FIELDS, NOTICES_INTRO, NOTICES, REQUEST_TIMEOUT_MS,
+  validateRequest, validateRequestField, getEventDateWarning, buildPayload, submitRequest,
 } from '@/lib/contact/request';
 import type { FieldKey, RequestErrors, ShootRequestValues, SubmitResult } from '@/lib/contact/request';
 import type { ShootRequestDismissalState } from './ShootRequestModal';
 import type HCaptchaInstance from '@hcaptcha/react-hcaptcha';
 import { ShootRequestCaptcha } from './ShootRequestCaptcha';
-import type { ShootRequestCaptchaSlot } from './ShootRequestCaptcha';
-export type { ShootRequestCaptchaSlot } from './ShootRequestCaptcha';
-
-const EMPTY_VALUES: ShootRequestValues = {
-  applicant: '', eventName: '', email: '', phone: '', otherContact: '',
-  eventDate: '', startTime: '', endTime: '', eventDetails: '', notes: '',
-};
-const FIELDS = {
-  applicant: { label: '申請單位/申請人', type: 'text', autoComplete: 'organization' },
-  eventName: { label: '活動名稱', type: 'text', autoComplete: undefined },
-  email: { label: 'Email', type: 'email', autoComplete: 'email' },
-  phone: { label: '電話號碼（非必填）', type: 'tel', autoComplete: 'tel' },
-  otherContact: { label: '其他聯絡方式（建議填寫以利快速溝通）', type: 'text', autoComplete: undefined },
-  eventDate: { label: '活動日期', type: 'date', autoComplete: undefined },
-  startTime: { label: '活動時段', type: 'time', autoComplete: undefined },
-  endTime: { label: '至', type: 'time', autoComplete: undefined },
-  eventDetails: { label: '活動性質與詳情', type: 'textarea', autoComplete: undefined },
-  notes: { label: '備註（非必填）', type: 'textarea', autoComplete: undefined },
-} as const;
 const COPY = {
   accepted: '申請已送出，我們會依申請須知與你聯絡。送出不代表已確認接拍。',
   general: '目前無法完成送出，填寫內容仍保留。請稍後再試，或改用 Email 聯絡。',
@@ -40,29 +21,31 @@ const COPY = {
   timeout: '尚未確認送出結果，請先確認是否已送出，或改用 Email 聯絡，避免重複申請。',
   captcha: '請先完成人機驗證，再送出申請。',
 } as const;
-const CONTROL = 'block min-h-12 w-full min-w-0 rounded-none border border-[var(--color-line)] bg-[var(--color-surface)] px-3 py-3 text-base leading-normal text-[var(--color-ink)] disabled:opacity-60';
+const CONTROL = 'block min-h-12 w-full min-w-0 rounded-none border border-[var(--color-muted)] bg-[var(--color-surface)] px-3 py-3 text-base leading-normal text-[var(--color-ink)] disabled:opacity-60';
 const ACTION = 'inline-flex min-h-12 items-center justify-center px-6 py-3 text-base disabled:cursor-not-allowed disabled:opacity-60';
 
 type FormState =
   | { readonly status: 'idle' | 'submitting' | 'accepted' }
-  | { readonly status: 'error'; readonly message: string };
+  | {
+    readonly status: 'error';
+    readonly kind: 'validation' | 'captcha' | 'provider';
+    readonly message: string;
+    readonly field?: FieldKey;
+  };
 
 export type ShootRequestFormProps = {
   readonly onClose: () => void;
   readonly onDismissalStateChange?: (state: ShootRequestDismissalState) => void;
   // Parent connects this handler to ShootRequestModal.onCancelPending.
   readonly onCancelPendingChange?: (cancel: (() => void) | null) => void;
-  readonly onCaptchaReset?: () => void;
   readonly onChallengeOpenChange?: (open: boolean) => void;
-  readonly captchaSlot?: ReactNode | ((controls: ShootRequestCaptchaSlot) => ReactNode);
-  readonly fetchImpl?: typeof fetch;
 };
 
 export default function ShootRequestForm({
-  onClose, onDismissalStateChange, onCancelPendingChange, onCaptchaReset, onChallengeOpenChange, captchaSlot, fetchImpl,
+  onClose, onDismissalStateChange, onCancelPendingChange, onChallengeOpenChange,
 }: ShootRequestFormProps) {
   const [config] = useState(getContactConfig);
-  const [values, setValues] = useState<ShootRequestValues>(EMPTY_VALUES);
+  const [values, setValues] = useState<ShootRequestValues>(EMPTY_REQUEST_VALUES);
   const [errors, setErrors] = useState<RequestErrors>({});
   const [state, setState] = useState<FormState>({ status: 'idle' });
   const [botcheck, setBotcheck] = useState(false);
@@ -78,7 +61,8 @@ export default function ShootRequestForm({
   const fields = useRef<Partial<Record<FieldKey, HTMLInputElement | HTMLTextAreaElement>>>({});
   const resultHeading = useRef<HTMLHeadingElement>(null);
   const focusApplicant = useRef(false);
-  const dirty = botcheck || FIELD_ORDER.some((key) => values[key] !== '');
+  const dirty = botcheck || REQUEST_FIELDS.some(({ key }) => values[key] !== '');
+  const dateWarning = getEventDateWarning(values.eventDate);
   const dismissalState: ShootRequestDismissalState = state.status === 'accepted' ? 'accepted'
     : state.status === 'submitting' ? 'submitting' : dirty ? 'dirty' : 'pristine';
   const reportDismissal = useEffectEvent((next: ShootRequestDismissalState) => onDismissalStateChange?.(next));
@@ -91,7 +75,6 @@ export default function ShootRequestForm({
     setCaptchaToken('');
     setResetKey(generation.current);
     onChallengeOpenChange?.(false);
-    onCaptchaReset?.();
   };
   const cancelPending = useCallback(() => {
     closed.current = true;
@@ -107,9 +90,6 @@ export default function ShootRequestForm({
     }
     submitting.current = false;
   }, []);
-  // Called only by the captcha slot mounted inside the configured, open form.
-  const loadCaptcha = useCallback(() => import('@hcaptcha/react-hcaptcha'), []);
-
   useEffect(() => {
     mounted.current = true;
     closed.current = false;
@@ -130,10 +110,24 @@ export default function ShootRequestForm({
       fields.current.applicant?.focus();
     }
     if (state.status !== 'accepted' && state.status !== 'error') return;
-    const firstInvalid = FIELD_ORDER.find((key) => errors[key]);
+    const firstInvalid = state.status === 'error' ? state.field : undefined;
     if (firstInvalid) fields.current[firstInvalid]?.focus();
     else resultHeading.current?.focus();
-  }, [state, errors]);
+  }, [state]);
+
+  const revalidateField = (field: (typeof REQUEST_FIELDS)[number], value: string) => {
+    const { key } = field;
+    if (!errors[key]) return;
+    const error = validateRequestField(field, value);
+    if (error === errors[key]) return;
+    const nextErrors = { ...errors };
+    if (error) nextErrors[key] = error;
+    else delete nextErrors[key];
+    setErrors(nextErrors);
+    if (state.status === 'error' && state.kind === 'validation' && Object.keys(nextErrors).length === 0) {
+      setState({ status: 'idle' });
+    }
+  };
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -141,11 +135,16 @@ export default function ShootRequestForm({
     const nextErrors = validateRequest(values, { botcheck });
     setErrors(nextErrors);
     if (Object.keys(nextErrors).length > 0) {
-      setState({ status: 'error', message: nextErrors.botcheck ?? '請檢查必填欄位與格式後再送出。' });
+      setState({
+        status: 'error',
+        kind: 'validation',
+        field: REQUEST_FIELDS.find(({ key }) => nextErrors[key])?.key,
+        message: nextErrors.botcheck ?? '請檢查必填欄位與格式後再送出。',
+      });
       return;
     }
     if (!token.current) {
-      setState({ status: 'error', message: COPY.captcha });
+      setState({ status: 'error', kind: 'captcha', message: COPY.captcha });
       return;
     }
     submitting.current = true;
@@ -157,50 +156,54 @@ export default function ShootRequestForm({
       attempt.current = null;
       submitting.current = false;
       resetCaptcha();
+      // Release a pending-close confirmation in the same commit as the result,
+      // so its heading is no longer inert when the form gives it focus.
+      onDismissalStateChange?.(result.status === 'accepted' ? 'accepted' : 'dirty');
       switch (result.status) {
         case 'accepted':
-          setValues(EMPTY_VALUES);
+          setValues(EMPTY_REQUEST_VALUES);
           setBotcheck(false);
           setState({ status: 'accepted' });
           return;
-        case 'rate-limited': setState({ status: 'error', message: COPY.rateLimited }); return;
-        case 'aborted': setState({ status: 'error', message: COPY.timeout }); return;
+        case 'rate-limited': setState({ status: 'error', kind: 'provider', message: COPY.rateLimited }); return;
+        case 'aborted': setState({ status: 'error', kind: 'provider', message: COPY.timeout }); return;
         case 'rejected':
         case 'network':
-        case 'invalid-response': setState({ status: 'error', message: COPY.general }); return;
+        case 'invalid-response': setState({ status: 'error', kind: 'provider', message: COPY.general }); return;
         default: { const exhaustive: never = result; return exhaustive; }
       }
     };
-    // Settle locally even if an injected transport ignores AbortSignal; late results cannot win.
+    // Settle locally even if the transport is still resolving; late results cannot win.
     const timer = setTimeout(() => {
       controller.abort();
       finish({ status: 'aborted' });
     }, REQUEST_TIMEOUT_MS);
     attempt.current = { controller, timer };
     const payload = buildPayload(values, { accessKey: config.accessKey, captchaToken: token.current, botcheck });
-    finish(await submitRequest(payload, { fetchImpl: fetchImpl ?? fetch.bind(globalThis), signal: controller.signal }));
+    finish(await submitRequest(payload, { fetchImpl: fetch.bind(globalThis), signal: controller.signal }));
   };
   const newForm = () => {
-    setValues(EMPTY_VALUES);
+    setValues(EMPTY_REQUEST_VALUES);
     setErrors({});
     setBotcheck(false);
     resetCaptcha();
     focusApplicant.current = true;
     setState({ status: 'idle' });
   };
-  const emailFallback = <a className="inline-flex min-h-12 items-center break-all text-base text-[var(--color-blue)] underline underline-offset-4" href="mailto:contact@nehsnepc.com">contact@nehsnepc.com</a>;
-  const controls: ShootRequestCaptchaSlot = {
-    onVerify: (next) => {
-      if (!mounted.current || closed.current || submitting.current || generation.current !== resetKey) return;
-      token.current = next.trim();
-      setCaptchaToken(token.current);
-    },
-    onInvalidate: () => {
-      if (generation.current !== resetKey) return;
-      token.current = '';
-      setCaptchaToken('');
-    },
-    resetKey, submitting: state.status === 'submitting', loadCaptcha,
+  const emailFallback = <a className="inline-flex min-h-12 items-center break-all text-base text-[var(--color-blue)] underline underline-offset-4" href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>;
+  const verifyCaptcha = (next: string) => {
+    if (!mounted.current || closed.current || submitting.current || generation.current !== resetKey) return;
+    const verifiedToken = next.trim();
+    token.current = verifiedToken;
+    setCaptchaToken(verifiedToken);
+    if (verifiedToken) {
+      setState((current) => current.status === 'error' && current.kind === 'captcha' ? { status: 'idle' } : current);
+    }
+  };
+  const invalidateCaptcha = () => {
+    if (generation.current !== resetKey) return;
+    token.current = '';
+    setCaptchaToken('');
   };
 
   return (
@@ -225,15 +228,22 @@ export default function ShootRequestForm({
               <p className="text-sm text-[var(--color-muted)]">標示「必填」的欄位請務必填寫。</p>
               <fieldset disabled={state.status === 'submitting'} className="grid min-w-0 grid-cols-2 gap-x-6 gap-y-6 max-[767px]:grid-cols-1">
                 <legend className="sr-only">接拍申請資料</legend>
-                {FIELD_ORDER.map((key) => {
-                  const field = FIELDS[key];
-                  const required = REQUIRED_FIELDS.includes(key);
+                {REQUEST_FIELDS.map((field) => {
+                  const { key, required } = field;
                   const id = `shoot-request-${key}`;
+                  const warning = key === 'eventDate' ? dateWarning : undefined;
                   const props = {
-                    id, name: key, required, value: values[key], autoComplete: field.autoComplete,
-                    'aria-invalid': Boolean(errors[key]), 'aria-describedby': errors[key] ? `${id}-error` : undefined,
+                    id, name: key, required, value: values[key],
+                    autoComplete: 'autoComplete' in field ? field.autoComplete : undefined,
+                    'aria-invalid': Boolean(errors[key]),
+                    'aria-describedby': errors[key] ? `${id}-error` : warning ? `${id}-warning` : undefined,
                     className: CONTROL,
-                    onChange: (event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setValues((current) => ({ ...current, [key]: event.target.value })),
+                    onChange: (event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+                      const value = event.currentTarget.value;
+                      setValues((current) => ({ ...current, [key]: value }));
+                      revalidateField(field, value);
+                    },
+                    onBlur: (event: React.FocusEvent<HTMLInputElement | HTMLTextAreaElement>) => revalidateField(field, event.currentTarget.value),
                     ref: (element: HTMLInputElement | HTMLTextAreaElement | null) => { if (element) fields.current[key] = element; else delete fields.current[key]; },
                   };
                   return (
@@ -241,6 +251,7 @@ export default function ShootRequestForm({
                       <label htmlFor={id} className="block flex-1 text-base leading-relaxed">{field.label}{required ? <span className="ml-2 text-sm text-[var(--color-muted)]">（必填）</span> : null}</label>
                       {field.type === 'textarea' ? <textarea {...props} rows={key === 'notes' ? 3 : 5} /> : <input {...props} type={field.type} />}
                       {errors[key] ? <p id={`${id}-error`} role="alert" className="text-sm leading-relaxed">{errors[key]}</p> : null}
+                      {key === 'eventDate' ? <p id={`${id}-warning`} role="status" className="text-sm leading-relaxed empty:hidden">{warning}</p> : null}
                     </div>
                   );
                 })}
@@ -248,14 +259,14 @@ export default function ShootRequestForm({
               <div hidden><input type="checkbox" name="botcheck" checked={botcheck} tabIndex={-1} onChange={(event) => setBotcheck(event.target.checked)} /></div>
               <fieldset className="min-w-0 space-y-3">
                 <legend className="sr-only">人機驗證</legend>
-                {/* eslint-disable-next-line react-hooks/refs -- The slot receives event callbacks; they read refs only when invoked by the captcha. */}
-                {typeof captchaSlot === 'function' ? captchaSlot(controls) : captchaSlot ?? <ShootRequestCaptcha
-                  key={resetKey} {...controls} captchaRef={captchaRef} onRetry={resetCaptcha}
+                <ShootRequestCaptcha
+                  key={resetKey} resetKey={resetKey} submitting={state.status === 'submitting'}
+                  captchaRef={captchaRef} onRetry={resetCaptcha} onVerify={verifyCaptcha} onInvalidate={invalidateCaptcha}
                   onChallengeOpenChange={(open) => {
                     if (mounted.current && !closed.current && generation.current === resetKey) onChallengeOpenChange?.(open);
                   }}
-                />}
-                {!captchaToken ? <p id="shoot-request-captcha-help" className={state.status === 'error' && state.message === COPY.captcha ? 'sr-only' : 'text-sm leading-relaxed'}>{COPY.captcha}</p> : null}
+                />
+                {!captchaToken ? <p id="shoot-request-captcha-help" className={state.status === 'error' && state.kind === 'captcha' ? 'sr-only' : 'text-sm leading-relaxed'}>{COPY.captcha}</p> : null}
               </fieldset>
               <div className="space-y-4">
                 <div className="space-y-2 border-y border-[var(--color-line)] py-4 text-sm leading-relaxed">

@@ -12,51 +12,35 @@
  * policy lives in `docs/contact.md`.
  */
 
+type FieldDefinition = {
+  key: string;
+  label: string;
+  type: 'text' | 'email' | 'tel' | 'date' | 'time' | 'textarea';
+  required: boolean;
+  autoComplete?: string;
+};
+
 /** Ten public user fields in display order. */
-export const FIELD_ORDER = [
-  'applicant',
-  'eventName',
-  'email',
-  'phone',
-  'otherContact',
-  'eventDate',
-  'startTime',
-  'endTime',
-  'eventDetails',
-  'notes'
-] as const;
+export const REQUEST_FIELDS = [
+  { key: 'applicant', label: '申請單位/申請人', type: 'text', required: true, autoComplete: 'organization' },
+  { key: 'eventName', label: '活動名稱', type: 'text', required: true },
+  { key: 'email', label: 'Email', type: 'email', required: true, autoComplete: 'email' },
+  { key: 'phone', label: '電話號碼（非必填）', type: 'tel', required: false, autoComplete: 'tel' },
+  { key: 'otherContact', label: '其他聯絡方式（建議填寫以利快速溝通）', type: 'text', required: false },
+  { key: 'eventDate', label: '活動日期', type: 'date', required: true },
+  { key: 'startTime', label: '活動開始時間', type: 'time', required: true },
+  { key: 'endTime', label: '活動結束時間', type: 'time', required: true },
+  { key: 'eventDetails', label: '活動性質與詳情', type: 'textarea', required: true },
+  { key: 'notes', label: '備註（非必填）', type: 'textarea', required: false },
+] as const satisfies readonly FieldDefinition[];
 
-export type FieldKey = (typeof FIELD_ORDER)[number];
-
-/** Fields the visitor must fill; the other three are optional. */
-export const REQUIRED_FIELDS: readonly FieldKey[] = [
-  'applicant',
-  'eventName',
-  'email',
-  'eventDate',
-  'startTime',
-  'endTime',
-  'eventDetails'
-] as const;
-
-export const OPTIONAL_FIELDS: readonly FieldKey[] = ['phone', 'otherContact', 'notes'] as const;
-
-export type RequiredField = (typeof REQUIRED_FIELDS)[number];
-export type OptionalField = (typeof OPTIONAL_FIELDS)[number];
+type RequestField = (typeof REQUEST_FIELDS)[number];
+export type FieldKey = RequestField['key'];
+export const REQUIRED_FIELDS = REQUEST_FIELDS.filter((field) => field.required).map((field) => field.key);
 
 /** Raw visitor input; display values are kept as entered. */
-export interface ShootRequestValues {
-  applicant: string;
-  eventName: string;
-  email: string;
-  phone: string;
-  otherContact: string;
-  eventDate: string;
-  startTime: string;
-  endTime: string;
-  eventDetails: string;
-  notes: string;
-}
+export type ShootRequestValues = Record<FieldKey, string>;
+export const EMPTY_REQUEST_VALUES = Object.fromEntries(REQUEST_FIELDS.map(({ key }) => [key, ''])) as ShootRequestValues;
 
 /** Introductory copy shown above the request notices. */
 export const NOTICES_INTRO = '以下為接拍申請須知，請仔細閱讀後再申請，感謝理解' as const;
@@ -86,7 +70,8 @@ export const REQUEST_TIMEOUT_MS = 20_000 as const;
 /** Keyed validation errors; absent key means that field is valid. */
 export type RequestErrors = Partial<Record<FieldKey | 'botcheck', string>>;
 
-const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+// Match HTML email address syntax and preserve the form's requirement for a dotted domain.
+const EMAIL_PATTERN = /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/i;
 const DATE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
 const TIME_PATTERN = /^([01]\d|2[0-3]):([0-5]\d)$/;
 
@@ -102,6 +87,37 @@ function isRealCalendarDate(text: string): boolean {
   return day <= monthLength;
 }
 
+export function validateRequestField(field: RequestField, raw: string): string | undefined {
+  const value = raw.trim();
+  if (!value) {
+    if (!field.required) return;
+    if (field.type === 'date' || field.type === 'time') return `請選擇${field.label}`;
+    return field.type === 'email' ? '請填寫 Email' : `請填寫${field.label}`;
+  }
+  switch (field.type) {
+    case 'email':
+      if (!EMAIL_PATTERN.test(value)) return 'Email 格式不正確，請檢查後再試';
+      break;
+    case 'date':
+      if (!DATE_PATTERN.test(value)) return '活動日期格式不正確，請使用 YYYY-MM-DD';
+      if (!isRealCalendarDate(value)) return '活動日期不是有效的日期，請檢查後再試';
+      break;
+    case 'time':
+      if (!TIME_PATTERN.test(value)) return `${field.label}格式不正確，請使用 HH:mm`;
+      break;
+  }
+}
+
+/** Compare local calendar days, even across a daylight saving transition. */
+export function getEventDateWarning(value: string, today = new Date()): string | undefined {
+  if (!isRealCalendarDate(value)) return;
+  const eventDay = Date.parse(`${value}T00:00:00Z`);
+  const todayDay = Date.UTC(today.getFullYear(), today.getMonth(), today.getDate());
+  const daysAhead = (eventDay - todayDay) / 86_400_000;
+  if (daysAhead < 0) return '活動日期已過。接拍申請請於活動 7 天前提出。';
+  if (daysAhead < 7) return '距活動不足 7 天。接拍申請請於活動 7 天前提出。';
+}
+
 /**
  * Validate request fields. Trims for validation (serialization trims the same
  * way) but never mutates the display values. Checks date/time syntax plus
@@ -110,49 +126,10 @@ function isRealCalendarDate(text: string): boolean {
  */
 export function validateRequest(values: ShootRequestValues, options?: { botcheck?: boolean }): RequestErrors {
   const errors: RequestErrors = {};
-  const trimmed: Record<FieldKey, string> = {
-    applicant: values.applicant.trim(),
-    eventName: values.eventName.trim(),
-    email: values.email.trim(),
-    phone: values.phone.trim(),
-    otherContact: values.otherContact.trim(),
-    eventDate: values.eventDate.trim(),
-    startTime: values.startTime.trim(),
-    endTime: values.endTime.trim(),
-    eventDetails: values.eventDetails.trim(),
-    notes: values.notes.trim()
-  };
-
-  if (trimmed.applicant === '') errors.applicant = '請填寫申請單位/申請人';
-  if (trimmed.eventName === '') errors.eventName = '請填寫活動名稱';
-
-  if (trimmed.email === '') {
-    errors.email = '請填寫 Email';
-  } else if (!EMAIL_PATTERN.test(trimmed.email)) {
-    errors.email = 'Email 格式不正確，請檢查後再試';
+  for (const field of REQUEST_FIELDS) {
+    const error = validateRequestField(field, values[field.key]);
+    if (error) errors[field.key] = error;
   }
-
-  if (trimmed.eventDate === '') {
-    errors.eventDate = '請選擇活動日期';
-  } else if (!DATE_PATTERN.test(trimmed.eventDate)) {
-    errors.eventDate = '活動日期格式不正確，請使用 YYYY-MM-DD';
-  } else if (!isRealCalendarDate(trimmed.eventDate)) {
-    errors.eventDate = '活動日期不是有效的日期，請檢查後再試';
-  }
-
-  if (trimmed.startTime === '') {
-    errors.startTime = '請選擇活動開始時間';
-  } else if (!TIME_PATTERN.test(trimmed.startTime)) {
-    errors.startTime = '活動開始時間格式不正確，請使用 HH:mm';
-  }
-
-  if (trimmed.endTime === '') {
-    errors.endTime = '請選擇活動結束時間';
-  } else if (!TIME_PATTERN.test(trimmed.endTime)) {
-    errors.endTime = '活動結束時間格式不正確，請使用 HH:mm';
-  }
-
-  if (trimmed.eventDetails === '') errors.eventDetails = '請填寫活動性質與詳情';
 
   if (options?.botcheck === true) errors.botcheck = '驗證未通過，請重新整理後再試';
 
