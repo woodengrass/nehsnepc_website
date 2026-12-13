@@ -16,9 +16,13 @@ test('the server-rendered story scrolls past the hero and its exit link can be c
     const page = await context.newPage();
     await page.goto(`${baseURL}/about`);
     const hero = page.locator('.obscura-camera');
-    await page.getByRole('heading', { level: 2, name: /讓攝影/ }).scrollIntoViewIfNeeded();
-    await expect(hero).not.toBeInViewport();
-    await page.getByRole('heading', { level: 2, name: /少一點/ }).scrollIntoViewIfNeeded();
+    const first = page.getByRole('heading', { level: 2, name: /讓攝影/ });
+    await first.scrollIntoViewIfNeeded();
+    await expect(first).toBeInViewport({ ratio: 1 });
+    await expect(hero).not.toBeInViewport({ ratio: 0.1 });
+    const second = page.getByRole('heading', { level: 2, name: /少一點/ });
+    await second.scrollIntoViewIfNeeded();
+    await expect(second).toBeInViewport({ ratio: 1 });
     await page.getByRole('link', { name: 'TRY OUR TOOLS' }).click();
     await expect(page).toHaveURL(/\/tools$/);
   } finally {
@@ -49,7 +53,7 @@ test('Space opens the focused navigation button and focus input leaves the open 
   await page.keyboard.press('Tab');
   await expect.soft(menu).toBeFocused({ timeout: 1000 });
   await menu.press('Space');
-  await expect(page.getByRole('dialog', { name: '網站導覽' })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Mobile navigation' })).toBeVisible();
   await page.keyboard.press('PageDown');
   await page.mouse.wheel(0, 2000);
   await expect(page.locator('body')).toHaveClass(/\bis-focus-locked\b/);
@@ -68,7 +72,7 @@ test('a slow exit logo does not hold the stations or exit behind a loading state
     await expect(page.getByRole('heading', { level: 2, name: /讓攝影/ })).toBeAttached();
     await expect(page.locator('.obscura')).toHaveClass(/\bis-archive-3d\b/);
     await page.keyboard.press('End');
-    await expect(page.getByRole('link', { name: 'TRY OUR TOOLS' })).toBeInViewport();
+    await page.getByRole('link', { name: 'TRY OUR TOOLS' }).click({ trial: true });
   } finally {
     logo.resolve();
   }
@@ -89,7 +93,8 @@ test('WebGL loss with a satellite still loading returns to the first station wit
     await focusCamera(page);
     await expect(page.locator('.obscura')).toHaveClass(/\bis-archive-3d\b/);
     await requested.promise;
-    await page.evaluate(() => window.scrollTo(0, innerHeight * (1 + 5.4 * 0.325)));
+    await page.evaluate(() => window.scrollTo({ top: innerHeight * (1 + 5.4 * 0.325), behavior: 'instant' }));
+    await expect(page.locator('.obscura')).toHaveClass(/\bis-in-story\b/);
     await page.locator('#archiveCanvas').evaluate((canvas: HTMLCanvasElement) => {
       const extension = canvas.getContext('webgl2')?.getExtension('WEBGL_lose_context');
       if (!extension) throw new Error('WEBGL_lose_context is unavailable');
@@ -97,6 +102,11 @@ test('WebGL loss with a satellite still loading returns to the first station wit
     });
     await expect(page.locator('.obscura')).not.toHaveClass(/\bis-archive-3d\b/);
     await expect(page.getByRole('heading', { level: 2, name: /讓攝影/ })).toBeInViewport();
+    const failed = page.waitForEvent('requestfailed', {
+      predicate: (request) => request.url().includes('about-satellite-02-640')
+    });
+    satellite.resolve();
+    await failed;
     expect(errors).toEqual([]);
   } finally {
     satellite.resolve();

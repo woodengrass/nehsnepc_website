@@ -175,6 +175,7 @@ The goal is to minimize unnecessary complexity.
 - `pnpm test:contact:production` — check contact behavior against a production build made with the intended contact key (blank for the fallback); `CONTACT_UNCONFIGURED=1` only selects which tests run.
 - `pnpm test:preview` — run preview unit, consistency, and offline browser checks, including the exposure calculator.
 - `pnpm test:preview:live` — run the opt-in preview browser check against GitHub.
+- `pnpm test:about` — run About browser checks on port 3203; with `pnpm dev --port 3203` already running in this worktree, use `ABOUT_USE_RUNNING_SERVER=1 pnpm test:about`.
 
 ESLint runs separately from `next build`. No standalone typecheck or formatter is configured; `next build` includes TypeScript validation.
 
@@ -230,5 +231,13 @@ Vercel. `vercel.json` only holds legacy redirects (`/pages/about.html` → `/abo
 - Noto Serif TC is not self-hosted; the root layout loads it through a Google Fonts stylesheet at runtime.
 - Heavy libraries (Three.js, GSAP, model-viewer) must stay isolated from shared components/layout. Do not state exact bundle sizes without measuring the current production build.
 - The About page locks scrolling (`body.is-focus-locked`) until focus is reached; check `prefers-reduced-motion` if it loads stuck.
-- `AboutExperience` calls `ScrollTrigger.refresh()` on the next frame after the archive scene changes DOM height; `AboutExperience` cleans up via `gsap.matchMedia().revert()` for React StrictMode double-mount.
+- `AboutExperience` creates its ScrollTriggers only once the scene can take over and reverts their GSAP context on fallback or unmount.
 - `components/tools/ExposureCalculator.tsx` is a controlled React client component backed by pure functions in `lib/exposure/exposure.ts`; keep state in the component and math in the module, with no direct DOM mutation.
+
+<!-- BEGIN:nextjs-agent-upgrade -->
+
+## Next.js upgrade reminders
+
+Upgrade reminders emitted by this project's installed Next.js CLI during `next dev` or `next build` are part of the `experimental.agentUpgrade` workflow. Follow these reminders' instructions while respecting user instructions declining upgrades.
+
+<!-- END:nextjs-agent-upgrade -->
