@@ -158,8 +158,7 @@ test.describe('keystatic compat gate (local loopback)', () => {
       );
       notes.push(`${fx.slug} cover uploaded`);
 
-      // Figure src <- contact-bg.jpg through the Figure block modal: find the
-      // block whose modal shows Width/Height, upload, confirm with Done.
+      // Figure src <- contact-bg.jpg through the Figure block modal.
       await uploadFigureThroughModal(page, CONTACT_SRC);
       notes.push(`${fx.slug} figure uploaded`);
 
@@ -265,7 +264,7 @@ async function uploadThroughChooser(
 }
 
 async function uploadFigureThroughModal(page: Page, filePath: string) {
-  const dialog = await openBlockModal(page, '替代文字');
+  const dialog = await openBlockModal(page, '替代文字', 'textbox');
   await uploadThroughChooser(
     page,
     dialog.getByRole('button', { name: 'Choose file', exact: true }).first(),
@@ -276,15 +275,18 @@ async function uploadFigureThroughModal(page: Page, filePath: string) {
   await expect(dialog).toBeHidden();
 }
 
-async function openBlockModal(page: Page, fieldLabel: string) {
+async function openBlockModal(page: Page, fieldLabel: string, role?: 'textbox') {
   const edits = page.getByRole('button', { name: 'Edit', exact: true });
   await expect(edits.first()).toBeVisible();
   const total = await edits.count();
   const dialog = page.getByRole('dialog');
+  const field = role
+    ? dialog.getByRole(role, { name: fieldLabel, exact: true })
+    : dialog.getByText(fieldLabel, { exact: true }).first();
   for (let i = 0; i < total; i++) {
     await edits.nth(i).click({ timeout: 15_000 });
     await expect(dialog.getByRole('button', { name: 'Done' })).toBeVisible();
-    if (await dialog.getByText(fieldLabel, { exact: true }).first().isVisible()) return dialog;
+    if (await field.isVisible()) return dialog;
     await page.keyboard.press('Escape');
     await expect(dialog).toBeHidden();
   }
