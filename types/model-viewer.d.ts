@@ -14,6 +14,7 @@ declare module 'react' {
           'auto-rotate'?: boolean | string;
           'auto-rotate-delay'?: string;
           'rotation-per-second'?: string;
+          'interaction-prompt'?: 'auto' | 'none';
           'touch-action'?: string;
           'environment-image'?: string;
           'shadow-intensity'?: string;

@@ -6,9 +6,9 @@
 // Deliberate gaps: no JSON-LD/SEO, no adjacent-article nav, and
 // frontmatter problems render as visible warnings instead of failing.
 import Link from 'next/link';
-import { useEffect, useState, type ComponentProps } from 'react';
+import { Component, createContext, memo, useContext, useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react';
 
-import ArticleProse, { articleProseComponents } from '@/components/articles/ArticleProse';
+import ArticleProse, { articleProseComponents, FIGURE_SIZES } from '@/components/articles/ArticleProse';
 import Callout from '@/components/mdx/Callout';
 import Model3D from '@/components/mdx/Model3D';
 import { getCategory } from '@/lib/article-settings';
@@ -30,6 +30,25 @@ type PreviewRendererProps = {
   parsed: PreviewParsed;
 };
 
+class PreviewBodyBoundary extends Component<{ children: ReactNode }, { message: string | null }> {
+  state: { message: string | null } = { message: null };
+
+  static getDerivedStateFromError(error: unknown) {
+    // MDX resolves component names during render, after successful compilation.
+    const missing = error instanceof Error && /^Expected (?:component|object) `([^`]+)` to be defined/.exec(error.message);
+    return {
+      message: missing
+        ? `找不到文章元件「${missing[1]}」。請確認元件名稱與大小寫。`
+        : '文章內文無法顯示，請檢查 MDX 語法與元件用法後再試。'
+    };
+  }
+
+  render() {
+    const { message } = this.state;
+    return message ? <p role="alert">{message}</p> : this.props.children;
+  }
+}
+
 function MissingImage({ src, label, isCover }: { src: string; label: string; isCover?: boolean }) {
   return (
     <span
@@ -46,14 +65,14 @@ function MissingImage({ src, label, isCover }: { src: string; label: string; isC
   );
 }
 
-function PreviewPicture({ set, alt, width, height, title }: { set: PreviewImageSet; alt: string; width?: number; height?: number; title?: string }) {
+function PreviewPicture({ set, alt, width, height, title, sizes = '(max-width: 767px) 100vw, 760px' }: { set: PreviewImageSet; alt: string; width?: number; height?: number; title?: string; sizes?: string }) {
   // eslint-disable-next-line @next/next/no-img-element -- Uses the generator's fallback and responsive variants.
   const image = <img src={set.fallbackSrc} alt={alt} title={title} width={set.width ?? width} height={set.height ?? height} className="h-auto max-w-full" loading="lazy" decoding="async" />;
   if (!set.widths.length) return image;
   return (
     <picture className="contents">
-      <source type="image/avif" srcSet={set.avifSrcSet} sizes="(max-width: 767px) 100vw, 760px" />
-      <source type="image/webp" srcSet={set.webpSrcSet} sizes="(max-width: 767px) 100vw, 760px" />
+      <source type="image/avif" srcSet={set.avifSrcSet} sizes={sizes} />
+      <source type="image/webp" srcSet={set.webpSrcSet} sizes={sizes} />
       {image}
     </picture>
   );
@@ -63,15 +82,15 @@ function usePreviewOriginal(rel: string | null, branch: string) {
   const [objectUrl, setObjectUrl] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
-    let cancelled = false;
-    let url: string | null = null;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- Clear the old image as its URL is revoked and its replacement starts loading.
     setObjectUrl(null);
     setFailed(false);
     if (rel === null) return;
-    fetchCommittedImageOriginal(rel, branch).then(
+    const controller = new AbortController();
+    let url: string | null = null;
+    fetchCommittedImageOriginal(rel, branch, undefined, controller.signal).then(
       (result) => {
-        if (cancelled) {
+        if (controller.signal.aborted) {
           URL.revokeObjectURL(result.objectUrl);
           return;
         }
@@ -79,11 +98,11 @@ function usePreviewOriginal(rel: string | null, branch: string) {
         setObjectUrl(result.objectUrl);
       },
       () => {
-        if (!cancelled) setFailed(true);
+        if (!controller.signal.aborted) setFailed(true);
       }
     );
     return () => {
-      cancelled = true;
+      controller.abort();
       if (url) URL.revokeObjectURL(url);
     };
   }, [rel, branch]);
@@ -113,16 +132,31 @@ function PreviewOriginalImage({
   title?: string;
   isCover?: boolean;
 }) {
-  const { objectUrl, failed } = usePreviewOriginal(rel, branch);
+  const placeholderRef = useRef<HTMLSpanElement>(null);
+  const [nearby, setNearby] = useState(false);
+  useEffect(() => {
+    const placeholder = placeholderRef.current;
+    if (!placeholder) return;
+    const observer = new IntersectionObserver(([entry]) => {
+      if (!entry.isIntersecting) return;
+      observer.disconnect();
+      setNearby(true);
+    }, { rootMargin: '250px 0px' });
+    observer.observe(placeholder);
+    return () => observer.disconnect();
+  }, []);
+
+  const { objectUrl, failed } = usePreviewOriginal(nearby ? rel : null, branch);
   if (failed) return <MissingImage src={src} label={alt} isCover={isCover} />;
   if (!objectUrl) {
     return (
       <span
-        role="status"
+        ref={placeholderRef}
+        role={nearby ? 'status' : undefined}
         data-preview-original-loading={src}
         className="block border border-[var(--color-line)] px-5 py-10 text-center text-[0.85rem] leading-[1.9] text-[var(--color-muted)]"
       >
-        原圖載入中：{src}
+        {nearby ? '原圖載入中……' : '原圖將在接近畫面時載入'}
       </span>
     );
   }
@@ -148,11 +182,12 @@ type PreviewImageProps = {
   width?: number;
   height?: number;
   title?: string;
-  manifest: PreviewManifest | null;
-  branch: string;
 };
 
-function PreviewArticleImage({ src, alt = '', width, height, title, manifest, branch }: PreviewImageProps) {
+const PreviewMediaContext = createContext<{ branch: string; manifest: PreviewManifest | null }>({ branch: '', manifest: null });
+
+function PreviewArticleImage({ src, alt = '', width, height, title, sizes }: PreviewImageProps & { sizes?: string }) {
+  const { branch, manifest } = useContext(PreviewMediaContext);
   const resolved = previewImageSet(src, manifest);
   if (resolved && 'missing' in resolved) {
     const sourceRel = previewSourceRel(src);
@@ -160,7 +195,7 @@ function PreviewArticleImage({ src, alt = '', width, height, title, manifest, br
       ? <PreviewOriginalImage rel={sourceRel} branch={branch} src={src} alt={alt} width={width} height={height} title={title} />
       : <MissingImage src={src} label={alt} />;
   }
-  if (resolved) return <PreviewPicture set={resolved.set} alt={alt} width={width} height={height} title={title} />;
+  if (resolved) return <PreviewPicture set={resolved.set} alt={alt} width={width} height={height} title={title} sizes={sizes} />;
   // eslint-disable-next-line @next/next/no-img-element -- The preview uses direct URLs when no generated manifest is available.
   return <img src={src} alt={alt} title={title} width={width} height={height} className="h-auto max-w-full" loading="lazy" decoding="async" />;
 }
@@ -179,7 +214,7 @@ function PreviewFigure({ caption, ...image }: PreviewImageProps & { caption?: st
       [&>figcaption]:text-[var(--color-muted)]
     `}
     >
-      <PreviewArticleImage {...image} />
+      <PreviewArticleImage {...image} sizes={FIGURE_SIZES} />
       {caption ? <figcaption>{caption}</figcaption> : null}
     </figure>
   );
@@ -196,17 +231,23 @@ function PreviewCover({ src, alt, branch }: { src: string; alt: string; branch: 
   return <img src={src} alt={alt} loading="eager" decoding="async" />;
 }
 
-function PreviewModel({ branch, manifest, poster, ...props }: ComponentProps<typeof Model3D> & {
-  branch: string;
-  manifest: PreviewManifest | null;
-}) {
+function PreviewModel({ poster, ...props }: ComponentProps<typeof Model3D>) {
+  const { branch, manifest } = useContext(PreviewMediaContext);
   const resolved = poster ? previewImageSet(poster, manifest) : null;
   const missingRel = resolved && 'missing' in resolved && poster ? previewSourceRel(poster) : null;
   const { objectUrl } = usePreviewOriginal(missingRel, branch);
   return <Model3D {...props} poster={missingRel ? objectUrl ?? undefined : poster} />;
 }
 
-export default function PreviewRenderer({ slug, branch, parsed }: PreviewRendererProps) {
+const previewComponents = {
+  ...articleProseComponents,
+  img: PreviewArticleImage,
+  Figure: PreviewFigure,
+  Callout,
+  Model3D: PreviewModel
+};
+
+export default memo(function PreviewRenderer({ slug, branch, parsed }: PreviewRendererProps) {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const [Content, setContent] = useState<React.ComponentType<any> | null>(null);
   const [manifest, setManifest] = useState<PreviewManifest | null>(null);
@@ -215,9 +256,6 @@ export default function PreviewRenderer({ slug, branch, parsed }: PreviewRendere
 
   useEffect(() => {
     let cancelled = false;
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- Clear the previous article as compilation of the replacement starts.
-    setContent(null);
-    setCompileError(null);
     compilePreviewBody(parsed.body).then(
       (module) => {
         if (!cancelled) setContent(() => module.default);
@@ -276,15 +314,15 @@ export default function PreviewRenderer({ slug, branch, parsed }: PreviewRendere
           border-y
           border-[var(--color-line)]
           py-[0.85rem]
-          text-[0.64rem]
+          gap-4
+          text-sm
           uppercase
           tracking-[0.14em]
           text-[var(--color-muted)]
-          max-[767px]:text-[0.55rem]
         `}
         >
           <Link href="/tutorial">Tutorial / 文章索引</Link>
-          <span>
+          <span className="min-w-0 wrap-anywhere text-right">
             Preview／{branch}／{slug}
           </span>
         </div>
@@ -320,8 +358,11 @@ export default function PreviewRenderer({ slug, branch, parsed }: PreviewRendere
             {' / PREVIEW'}
           </span>
           <h1
+            id="preview-article-title"
+            tabIndex={-1}
             className={`
             mt-[clamp(3rem,8vh,7rem)]
+            scroll-mt-[calc(var(--header-height)+1rem)]
             max-w-[12em]
             text-[clamp(2.8rem,6vw,6.5rem)]
             font-semibold
@@ -392,18 +433,11 @@ export default function PreviewRenderer({ slug, branch, parsed }: PreviewRendere
         {compileError ? (
           <p role="alert">{compileError}</p>
         ) : Content && manifestReady ? (
-          <Content
-            components={{
-              ...articleProseComponents,
-              img: (props: Omit<PreviewImageProps, 'manifest' | 'branch'>) =>
-                <PreviewArticleImage {...props} manifest={manifest} branch={branch} />,
-              // Client-safe Figure twin: same classes, manifest via fetch.
-              // eslint-disable-next-line @typescript-eslint/no-explicit-any
-              Figure: (props: any) => <PreviewFigure {...props} manifest={manifest} branch={branch} />,
-              Callout,
-              Model3D: (props: ComponentProps<typeof Model3D>) => <PreviewModel {...props} manifest={manifest} branch={branch} />
-            }}
-          />
+          <PreviewBodyBoundary>
+            <PreviewMediaContext value={{ manifest, branch }}>
+              <Content components={previewComponents} />
+            </PreviewMediaContext>
+          </PreviewBodyBoundary>
         ) : (
           <p role="status">內文編譯中……</p>
         )}
@@ -465,4 +499,4 @@ export default function PreviewRenderer({ slug, branch, parsed }: PreviewRendere
       </footer>
     </article>
   );
-}
+});

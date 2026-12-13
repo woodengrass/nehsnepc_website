@@ -1,11 +1,10 @@
+import { FIGURE_SIZES } from '@/components/articles/ArticleProse';
+
 import ArticleImage, { type ArticleImageProps } from './ArticleImage';
 
 type FigureProps = ArticleImageProps & {
   caption?: string;
 };
-
-// 手機滿版；桌面從 760px 內文欄扣掉左右留白與邊框。
-const FIGURE_SIZES = '(max-width: 767px) 100vw, calc(760px - 4rem - 2px)';
 
 export default function Figure({ caption, ...image }: FigureProps) {
   return (

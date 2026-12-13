@@ -2,6 +2,9 @@ import type { ComponentProps, ReactNode } from 'react';
 
 import MDXLink from '@/components/mdx/MDXLink';
 
+// 手機滿版；桌面從 760px 內文欄扣掉左右留白與邊框。
+export const FIGURE_SIZES = '(max-width: 767px) 100vw, calc(760px - 4rem - 2px)';
+
 type ArticleProseProps = {
   children: ReactNode;
   'data-preview-body'?: true;

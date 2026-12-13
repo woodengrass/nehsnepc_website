@@ -6,7 +6,7 @@
 // initial preview chunk stays a light shell.
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
-import { Suspense, useCallback, useEffect, useState } from 'react';
+import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 
 import {
@@ -22,13 +22,13 @@ type Status =
   | { phase: 'idle' }
   | { phase: 'loading'; slug: string; branch: string }
   | { phase: 'error'; message: string; detail?: string }
-  | { phase: 'ready'; slug: string; branch: string; parsed: PreviewParsed };
+  | { phase: 'ready'; slug: string; branch: string; parsed: PreviewParsed; requestId: number };
 
 function ShellNote() {
   return (
     <p className="mt-4 border-l-4 border-[var(--color-red)] bg-[rgba(104,19,28,0.08)] px-5 py-4 text-[0.85rem] leading-[1.9] text-[var(--color-text)]">
       僅顯示已儲存的提交：此頁讀取 GitHub 上的已提交檔案，未按儲存的打字內容不會出現在這裡。內容為公開儲存庫的公開文章，SEO／JSON-LD
-      不在此預覽。
+      不在此預覽。3D 模型使用已部署站點的檔案，未部署的分支模型不會出現在此頁。
     </p>
   );
 }
@@ -48,8 +48,13 @@ function PreviewInner() {
   const [slugInput, setSlugInput] = useState(initialSlug);
   const [branchInput, setBranchInput] = useState(initialBranch);
   const [status, setStatus] = useState<Status>({ phase: 'idle' });
+  const activeRequest = useRef<{ controller: AbortController; id: number } | null>(null);
 
   const load = useCallback(async (slug: string, branch: string) => {
+    activeRequest.current?.controller.abort();
+    const controller = new AbortController();
+    const requestId = (activeRequest.current?.id ?? 0) + 1;
+    activeRequest.current = { controller, id: requestId };
     const cleanSlug = slug.trim();
     const cleanBranch = branch.trim() || PREVIEW_DEFAULT_BRANCH;
     if (!cleanSlug) {
@@ -58,10 +63,12 @@ function PreviewInner() {
     }
     setStatus({ phase: 'loading', slug: cleanSlug, branch: cleanBranch });
     try {
-      const { raw } = await fetchCommittedMdx(cleanSlug, cleanBranch);
+      const { raw } = await fetchCommittedMdx(cleanSlug, cleanBranch, undefined, controller.signal);
+      if (controller.signal.aborted) return;
       const parsed = parsePreviewMdx(raw, cleanSlug);
-      setStatus({ phase: 'ready', slug: cleanSlug, branch: cleanBranch, parsed });
+      setStatus({ phase: 'ready', slug: cleanSlug, branch: cleanBranch, parsed, requestId });
     } catch (error) {
+      if (controller.signal.aborted) return;
       if (error instanceof PreviewFetchError) {
         setStatus({ phase: 'error', message: error.message });
       } else {
@@ -73,6 +80,7 @@ function PreviewInner() {
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- The URL-triggered fetch shares the form's immediate loading and validation states.
     if (initialSlug) void load(initialSlug, initialBranch);
+    return () => activeRequest.current?.controller.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- Boot from URL once; subsequent loads go through the form.
   }, []);
 
@@ -105,7 +113,7 @@ function PreviewInner() {
               className="border border-[var(--color-line)] bg-transparent px-3 py-2 text-[1rem] text-[var(--color-text)]"
             />
           </label>
-          <label className="grid gap-2 text-[0.78rem] tracking-[0.06em] text-[var(--color-muted)]">
+          <label className="grid gap-2 text-sm tracking-[0.06em] text-[var(--color-muted)]">
             BRANCH（預設 main）
             <input
               value={branchInput}
@@ -117,12 +125,24 @@ function PreviewInner() {
               className="border border-[var(--color-line)] bg-transparent px-3 py-2 text-[1rem] text-[var(--color-text)]"
             />
           </label>
-          <button
-            type="submit"
-            className="mt-2 w-fit border-t border-[#101d2b] bg-[#101d2b] px-6 py-3 text-[0.9rem] tracking-[0.08em] text-[var(--color-paper)] transition-colors hover:border-[var(--color-red)] hover:bg-[var(--color-red)] hover:text-[var(--color-ink)]"
-          >
-            載入已提交的文章
-          </button>
+          <div className="mt-2 flex flex-wrap items-center gap-x-5 gap-y-3">
+            <button
+              type="submit"
+              className="w-fit border-t border-[#101d2b] bg-[#101d2b] px-6 py-3 text-[0.9rem] tracking-[0.08em] text-[var(--color-paper)] transition-colors hover:border-[var(--color-red)] hover:bg-[var(--color-red)]"
+            >
+              載入已提交的文章
+            </button>
+            {status.phase === 'ready' ? (
+              <>
+                <a href="#preview-article-title" className="text-sm underline underline-offset-4">
+                  跳至文章
+                </a>
+                <span role="status" className="min-w-0 wrap-anywhere text-sm leading-relaxed">
+                  已載入：{status.parsed.data.title}／{status.branch}
+                </span>
+              </>
+            ) : null}
+          </div>
         </form>
 
         {status.phase === 'loading' ? (
@@ -147,7 +167,7 @@ function PreviewInner() {
       </div>
 
       {status.phase === 'ready' ? (
-        <PreviewRenderer slug={status.slug} branch={status.branch} parsed={status.parsed} />
+        <PreviewRenderer key={status.requestId} slug={status.slug} branch={status.branch} parsed={status.parsed} />
       ) : (
         <nav aria-label="站內導覽" className="mx-auto max-w-[760px] px-8 pb-24 max-[767px]:px-[1.2rem]">
           <Link href="/tutorial" className="underline underline-offset-4">

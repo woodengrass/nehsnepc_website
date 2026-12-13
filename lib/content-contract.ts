@@ -10,6 +10,8 @@ import {
 
 export { isIsoCalendarDate } from './article-settings';
 
+export { MODEL_PREFIX, MODEL_EXT, isAllowedModelPath } from './article-media-contract';
+
 /**
  * Centralized article contract.
  *
@@ -32,11 +34,6 @@ export { isIsoCalendarDate } from './article-settings';
 
 export const SLUG_RE = /^[a-z0-9]+(?:[-_][a-z0-9]+)*$/;
 
-/** Public-path prefix accepted for optimized GLB models. */
-export const MODEL_PREFIX = '/models/opt/';
-
-export const MODEL_EXT = '.glb' as const;
-
 export function isUrlSafeSlug(value: string): boolean {
   return SLUG_RE.test(value);
 }
@@ -45,11 +42,6 @@ export function isAllowedCoverPath(value: string): boolean {
   return value === value.trim() &&
     value.startsWith(ARTICLE_GENERATED_PREFIX) &&
     hasImageExtension(value.split(/[?#]/, 1)[0]);
-}
-
-export function isAllowedModelPath(value: string): boolean {
-  if (!value.startsWith(MODEL_PREFIX)) return false;
-  return value.toLowerCase().endsWith(MODEL_EXT);
 }
 
 // ---------------------------------------------------------------------------
