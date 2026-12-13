@@ -8,7 +8,7 @@ Server Components are the default; client components exist only around browser b
 
 The release baseline is `pnpm check`: lint, a type-checked production build, and all offline tests. GitHub Actions runs the same baseline on every pull request and push to `main`; the `Project checks` job must pass to merge. A green build alone cannot verify editor sign-in guards, editing round-trips, or draft visibility. Live service checks stay outside the default run, and visual, GPU, and real-device behavior still require [manual verification](./README.md#verification-baseline).
 
-Keystatic GitHub mode is fail-closed by design: preview disables the surface entirely, missing or short secrets answer redacted 503 naming names only, wrong repo answers mismatch, and non-canonical origins answer redacted 403 or safe redirect without reflecting the request host. The browser bundle reads `process.env` directly with no helper indirection so public values inline correctly. Keystatic code must never enter public bundles; the `test:admin` gate asserts that isolation.
+Keystatic GitHub mode is fail-closed by design: preview disables the editor, unavailable configuration shows a notice and returns a redacted API error, and non-canonical origins receive a redacted 403 or safe redirect without reflecting the request host. The browser bundle reads `process.env` directly with no helper indirection so public values inline correctly. Keystatic code must never enter public bundles; the `test:admin` gate asserts that isolation.
 
 Content is not a runtime CMS: articles are read synchronously at build time and every content change requires a rebuild. Public pages never read GitHub at runtime.
 
@@ -30,7 +30,7 @@ Vercel is Git-triggered: every push to `main` rebuilds, and a failed build leave
 
 GitHub branch protection requires a pull request and the `Project checks` status to merge into `main`. Direct pushes are blocked even for administrators, and force pushes are disabled.
 
-GitHub App creation is MANUAL and done once: create a GitHub App (or run the guided flow from `/keystatic`), register BOTH apex and www OAuth callback URLs under the fixed handler path, copy client ID, secret, and public App slug into local and Vercel env, and verify live login lists the articles collection. Record the result in evidence, never mark green without performing it.
+GitHub App creation is MANUAL and done once: create a GitHub App in GitHub settings, register BOTH apex and www OAuth callback URLs under the fixed handler path, copy client ID, secret, and public App slug into local and Vercel env, and verify live login lists the articles collection. Record the result in evidence, never mark green without performing it.
 
 Normal dev defaults to GitHub mode with no local writes. Keystatic local mode binds to `127.0.0.1` regardless of whether it is enabled by `admin:dev`, the process environment, or a Next.js env file. Restart dev to change the mode; local writes are never enabled in production or preview deployments.
 
