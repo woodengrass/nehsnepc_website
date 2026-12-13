@@ -572,6 +572,9 @@ async function main(): Promise<void> {
     rmSync(INVALID_FILE, { force: true });
     ownsInvalidFixture = false;
     if (invalidRun.exit === 0) throw new Error('phase 3: invalid MDX build unexpectedly succeeded');
+    if (!invalidRun.output.includes('Expected a closing tag for `<div>`')) {
+      throw new Error(`phase 3: invalid MDX build missing the expected MDX diagnostic (exit ${invalidRun.exit})`);
+    }
     const phase3 = {
       exit: invalidRun.exit,
       outputTail: invalidRun.output.slice(-4000),

@@ -345,9 +345,19 @@ test.describe('github-mode guards (offline)', () => {
   });
 
   test('.gitignore covers real env files but keeps the example', () => {
-    const src = read('.gitignore');
-    expect(src).toContain('.env*');
-    expect(src).toContain('!.env.example');
+    const isIgnored = (file: string): boolean => {
+      try {
+        // --no-index evaluates the ignore rule itself: tracked files are
+        // never reported as ignored, which would hide a lost negation.
+        execFileSync('git', ['check-ignore', '-q', '--no-index', file], { cwd: ROOT, stdio: 'ignore' });
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    expect(isIgnored('.env'), '.env should be ignored').toBe(true);
+    expect(isIgnored('.env.local'), '.env.local should be ignored').toBe(true);
+    expect(isIgnored('.env.example'), '.env.example should not be ignored').toBe(false);
   });
 
   test('Keystatic config uses the pinned GitHub repo except in explicit local development', async ({}, testInfo) => {
