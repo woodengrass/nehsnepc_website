@@ -12,7 +12,7 @@ const ARTICLE_IMAGE_SIZES = '(max-width: 767px) 100vw, 760px';
 
 // Shared by Figure and the Markdown img override. The picture is valid in
 // paragraphs too, unlike the Figure wrapper and its caption.
-export default function ArticleImage({ src, alt = '', title, width, height }: ArticleImageProps) {
+export default function ArticleImage({ src, alt = '', title, width, height, sizes = ARTICLE_IMAGE_SIZES }: ArticleImageProps & { sizes?: string }) {
   const set = articleImageSet(src);
   const image = (
     // eslint-disable-next-line @next/next/no-img-element -- Article derivatives already provide the optimized sizes.
@@ -31,8 +31,8 @@ export default function ArticleImage({ src, alt = '', title, width, height }: Ar
 
   return (
     <picture className="contents">
-      <source type="image/avif" srcSet={set.avifSrcSet} sizes={ARTICLE_IMAGE_SIZES} />
-      <source type="image/webp" srcSet={set.webpSrcSet} sizes={ARTICLE_IMAGE_SIZES} />
+      <source type="image/avif" srcSet={set.avifSrcSet} sizes={sizes} />
+      <source type="image/webp" srcSet={set.webpSrcSet} sizes={sizes} />
       {image}
     </picture>
   );

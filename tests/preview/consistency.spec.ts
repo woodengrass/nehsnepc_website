@@ -69,7 +69,7 @@ test.describe('preview version lock', () => {
     for (const name of ['Figure', 'Callout', 'Model3D']) {
       expect(index).toContain(name);
     }
-    expect(readSource('lib/preview/pipeline.ts')).toContain("'Figure', 'Callout', 'Model3D', 'a'");
+    expect(readSource('lib/preview/pipeline.ts')).toContain("'Figure', 'Callout', 'Model3D', 'a', 'table'");
   });
 });
 

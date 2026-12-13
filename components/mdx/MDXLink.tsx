@@ -1,18 +1,13 @@
 import Link from 'next/link';
 
 export default function MDXLink({ href = '', children, ...props }: React.AnchorHTMLAttributes<HTMLAnchorElement>) {
-  if (/^https?:\/\//.test(href) || href.startsWith('mailto:')) {
+  const external = /^https?:\/\//.test(href) || href.startsWith('mailto:');
+  if (href.startsWith('#') || external) {
     return (
       <a
-        className={`
-          border-b
-          border-[rgba(10,10,10,0.48)]
-          transition-[color,border-color]
-          duration-[var(--transition-fast)]
-        `}
         href={href}
-        target="_blank"
-        rel="noopener noreferrer"
+        target={external ? '_blank' : undefined}
+        rel={external ? 'noopener noreferrer' : undefined}
         {...props}
       >
         {children}
@@ -20,16 +15,7 @@ export default function MDXLink({ href = '', children, ...props }: React.AnchorH
     );
   }
   return (
-    <Link
-      className={`
-        border-b
-        border-[rgba(10,10,10,0.48)]
-        transition-[color,border-color]
-        duration-[var(--transition-fast)]
-      `}
-      href={href}
-      {...props}
-    >
+    <Link href={href} {...props}>
       {children}
     </Link>
   );
