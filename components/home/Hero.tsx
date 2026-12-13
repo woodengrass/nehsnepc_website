@@ -17,23 +17,13 @@ export default function Hero() {
       <section
         className={`
           relative
-          flex
           min-h-[max(760px,100svh)]
-          flex-col
-          items-start
-          justify-end
-          gap-[clamp(1rem,2vw,2rem)]
           overflow-hidden
           border-b
           border-[var(--color-line)]
           bg-[linear-gradient(90deg,transparent_calc(25%_-_1px),var(--color-line-soft)_25%,transparent_calc(25%_+_1px)),linear-gradient(90deg,transparent_calc(62%_-_1px),var(--color-line-soft)_62%,transparent_calc(62%_+_1px))]
-          px-[var(--page-pad)]
-          pb-8
-          max-[767px]:min-h-svh
-          max-[767px]:justify-start
-          max-[767px]:gap-4
+          max-[767px]:min-h-[max(720px,100svh)]
           max-[767px]:bg-[linear-gradient(90deg,transparent_calc(72%_-_1px),var(--color-line-soft)_72%,transparent_calc(72%_+_1px))]
-          max-[767px]:pb-5
         `}
         aria-labelledby="home-title"
       >
@@ -48,7 +38,7 @@ export default function Hero() {
           border-t
           border-l
           border-[var(--color-red)]
-          max-[767px]:top-[clamp(88px,14svh,112px)]
+          max-[767px]:top-28
           max-[767px]:h-10
           max-[767px]:w-10
         `} aria-hidden="true" />
@@ -61,9 +51,8 @@ export default function Hero() {
           tracking-[0.16em]
           text-[var(--color-muted)]
           uppercase
-          max-[767px]:top-[24px]
+          max-[767px]:top-6
           max-[767px]:left-[var(--page-pad)]
-          max-[767px]:text-[10px]
         `} aria-hidden="true">
           N24°48′ / E120°58′
         </div>
@@ -93,10 +82,10 @@ export default function Hero() {
           tracking-[-0.06em]
           text-transparent
           [-webkit-text-stroke:1.5px_rgba(10,10,10,0.24)]
-          max-[767px]:top-[clamp(85px,16svh,146px)]
+          max-[767px]:top-[18%]
           max-[767px]:left-2
           max-[767px]:whitespace-normal
-          max-[767px]:text-[clamp(48px,17vw,92px)]
+          max-[767px]:text-[clamp(3.8rem,18vw,5.8rem)]
           max-[767px]:leading-[0.82]
           max-[767px]:tracking-[-0.1em]
           max-[767px]:[-webkit-text-stroke:1.25px_rgba(10,10,10,0.2)]
@@ -108,94 +97,92 @@ export default function Hero() {
 
         <div className={`
           @container
-          relative
+          absolute
+          bottom-[clamp(4.75rem,10vh,8rem)]
+          left-[var(--page-pad)]
           z-[3]
           w-[min(61vw,960px)]
           border-l-4
           border-[var(--color-red)]
-          pt-5
-          pb-3
+          py-5
           pl-6
           pr-8
-          min-[768px]:max-[980px]:w-[57vw]
-          max-[767px]:mt-auto
-          max-[767px]:w-full
-          max-[767px]:pt-4
-          max-[767px]:pl-[16px]
-          max-[767px]:pr-[12px]
+          max-[980px]:w-[68vw]
+          max-[767px]:bottom-20
+          max-[767px]:w-[calc(100%_-_(var(--page-pad)_*_2))]
+          max-[767px]:py-4
+          max-[767px]:pl-4
+          max-[767px]:pr-3
         `}>
-          <h1 id="home-title">
-            <span className={`
+          <h1
+            className={`
               relative
               flex
               flex-col
               items-start
-              text-[min(clamp(5.4rem,14.3vw,14rem),30cqi)]
+              text-[min(clamp(5.4rem,14.3vw,14rem),31cqi)]
               leading-[0.67]
               font-bold
               tracking-[-0.09em]
               text-[var(--color-ink)]
-              min-[768px]:max-[980px]:text-[min(14.3vw,29cqi)]
               max-[767px]:w-full
-              max-[767px]:text-[min(clamp(4.7rem,25vw,7.5rem),30cqi)]
+              max-[767px]:text-[min(clamp(4.7rem,25vw,7.5rem),31cqi)]
               max-[767px]:leading-[0.7]
+            `}
+            id="home-title"
+          >
+            <span>NEHS</span>
+            <span className={`
+              ml-[0.33em]
+              text-[var(--color-bg)]
+              [-webkit-text-stroke:2px_var(--color-ink)]
+              max-[767px]:ml-[0.12em]
             `}>
-              <span>NEHS</span>
-              <span className={`
-                ml-[0.33em]
-                text-[var(--color-bg)]
-                [-webkit-text-stroke:2px_var(--color-ink)]
-                max-[767px]:ml-[0.12em]
-              `}>
-                NEPC
-              </span>
-              <span className={`
-                absolute
-                -right-[5%]
-                bottom-[-0.14em]
-                -z-[1]
-                h-[0.62em]
-                w-[46%]
-                bg-[var(--color-red)]
-                max-[767px]:right-[2%]
-                max-[767px]:w-[48%]
-              `} aria-hidden="true" />
+              NEPC
             </span>
             <span className={`
-              mt-6
-              block
-              text-[clamp(1rem,2vw,1.5rem)]
-              font-semibold
-              tracking-[0.1em]
-              max-[767px]:mt-5
-            `}>
-              竹科實中攝影社
-            </span>
+              absolute
+              -right-[5%]
+              bottom-[-0.14em]
+              -z-[1]
+              h-[0.62em]
+              w-[46%]
+              bg-[var(--color-red)]
+              max-[767px]:right-[2%]
+              max-[767px]:w-[48%]
+            `} aria-hidden="true" />
           </h1>
         </div>
 
         <FilmStrip />
 
         <a className={`
-          relative
-          z-[3]
+          absolute
+          left-[var(--page-pad)]
+          bottom-8
+          z-[10]
           flex
-          min-h-[44px]
-          max-w-full
-          items-center
+          w-[clamp(8rem,12vw,12rem)]
           justify-between
-          gap-4
+          gap-6
+          border-t
+          border-[#101d2b]
           bg-[#101d2b]
-          px-4
+          px-3
           py-2
-          text-sm
-          tracking-[0.08em]
+          text-[0.62rem]
+          tracking-[0.12em]
           text-[var(--color-paper)]
           uppercase
           shadow-[0.3rem_0.3rem_0_rgba(10,10,10,0.08)]
           transition-colors
+          hover:border-[var(--color-red)]
           hover:bg-[var(--color-red)]
+          hover:text-[var(--color-ink)]
           motion-reduce:transition-none
+          max-[767px]:bottom-[1.2rem]
+          max-[767px]:w-28
+          max-[767px]:text-[0.52rem]
         `} href="#home-index">
           <span>Explore index</span>
           <span aria-hidden="true">↓</span>
@@ -210,7 +197,7 @@ export default function Hero() {
           pt-[clamp(7rem,13vw,13rem)]
           pb-8
           text-[var(--color-paper)]
-          max-[767px]:pt-[clamp(3rem,16vw,6.5rem)]
+          max-[767px]:pt-26
           max-[767px]:pb-[1.2rem]
         `}
         id="home-index"
@@ -233,7 +220,7 @@ export default function Hero() {
           items-start
           gap-4
           max-[980px]:grid-cols-[2fr_7fr]
-          max-[767px]:mb-[clamp(2rem,10vw,6rem)]
+          max-[767px]:mb-24
           max-[767px]:block
         `}>
           <p className={`
@@ -255,50 +242,46 @@ export default function Hero() {
             <Link className={`
               grid
               min-h-[clamp(9rem,13vw,13rem)]
-              grid-cols-[1fr_minmax(0,5fr)_minmax(0,3fr)_auto]
+              grid-cols-[1fr_minmax(0,5fr)_minmax(0,3fr)_0.6fr]
               items-center
               gap-4
               border-b
               border-[rgba(248,247,244,0.35)]
-              transition-[background-color,padding]
+              transition-[color,background-color,padding]
               duration-[260ms]
               ease-[cubic-bezier(0.22,1,0.36,1)]
               motion-reduce:transition-none
               hover:bg-[var(--color-red)]
+              hover:px-4
+              hover:text-[var(--color-ink)]
               focus-visible:outline-[var(--color-paper)]
               focus-visible:-outline-offset-2
-              min-[768px]:hover:px-4
-              min-[768px]:max-[980px]:grid-cols-[0.8fr_minmax(0,5fr)_minmax(0,3fr)_auto]
+              max-[980px]:grid-cols-[0.8fr_minmax(0,5fr)_minmax(0,3fr)_0.5fr]
               max-[767px]:min-h-34
-              max-[767px]:grid-cols-[min(2rem,8vw)_minmax(0,1fr)_auto]
-              max-[767px]:content-center
-              max-[767px]:gap-x-2
-              max-[767px]:gap-y-3
-              max-[767px]:py-4
+              max-[767px]:grid-cols-[2rem_minmax(0,1fr)_2rem]
+              max-[767px]:gap-2
             `} href={item.href} key={item.href} prefetch={item.prefetch}>
               <span className={`
                 self-start
                 pt-4
                 text-[0.62rem]
                 tracking-[0.12em]
+                opacity-62
                 max-[767px]:col-start-1
-                max-[767px]:row-start-1
-                max-[767px]:pt-1
               `}>
                 {String(index + 1).padStart(2, '0')}
               </span>
               <span className={`
                 @container
                 max-[767px]:col-start-2
-                max-[767px]:row-start-1
               `}>
                 <span className={`
                   block
-                  text-[min(clamp(3.5rem,8vw,8.5rem),25cqi)]
+                  text-[min(clamp(3.5rem,8vw,8.5rem),27cqi)]
                   leading-[0.85]
                   tracking-[-0.055em]
                   [overflow-wrap:anywhere]
-                  max-[767px]:text-[min(clamp(3.4rem,18vw,5.4rem),25cqi)]
+                  max-[767px]:text-[min(clamp(3.4rem,18vw,5.4rem),27cqi)]
                 `}>
                   {item.title}
                 </span>
@@ -310,10 +293,7 @@ export default function Hero() {
                 gap-[0.8rem]
                 text-[0.9rem]
                 leading-[1.8]
-                max-[767px]:col-start-2
-                max-[767px]:row-start-2
-                max-[767px]:text-base
-                max-[767px]:leading-snug
+                max-[767px]:hidden
               `}>
                 <b className={`
                   font-medium
@@ -322,7 +302,7 @@ export default function Hero() {
                   {item.indexLabel}
                 </b>
                 <span className={`
-                  max-[767px]:hidden
+                  opacity-62
                 `}>
                   {item.description}
                 </span>
@@ -332,8 +312,6 @@ export default function Hero() {
                 text-[clamp(1.3rem,2.4vw,2.5rem)]
                 font-light
                 max-[767px]:col-start-3
-                max-[767px]:row-span-2
-                max-[767px]:row-start-1
                 max-[767px]:text-[1.2rem]
               `} aria-hidden="true">
                 ↗
@@ -354,22 +332,18 @@ export default function Hero() {
           text-[0.58rem]
           tracking-[0.12em]
           uppercase
+          opacity-62
           max-[767px]:mt-24
           max-[767px]:leading-[1.5]
         `}>
-          <span className="self-center opacity-62">© {year} NEHS NEPC</span>
+          <span>© {year} NEHS NEPC</span>
           <span className={`
             flex
-            items-center
             gap-6
           `}>
             <Link
               href="/licensing"
               className={`
-                inline-flex
-                min-h-[44px]
-                items-center
-                text-sm
                 underline
                 underline-offset-4
                 focus-visible:outline-[var(--color-paper)]
@@ -379,7 +353,6 @@ export default function Hero() {
               授權 Licensing
             </Link>
             <span className={`
-              opacity-62
               max-[767px]:hidden
             `}>
               Hsinchu, Taiwan
