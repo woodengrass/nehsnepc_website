@@ -1,18 +1,18 @@
 import { expect, test } from '@playwright/test';
 
-test('the mobile home page identifies the club and its destinations in Chinese', async ({ page }) => {
+test('the mobile home wordmark and index use the live English-only labels', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 });
   await page.goto('/');
 
-  await expect(page.getByRole('heading', { name: /竹科實中攝影社/ })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'NEHS NEPC', exact: true })).toBeVisible();
   const index = page.getByRole('navigation', { name: '網站主要內容' });
   for (const [name, href] of [
-    [/關於/, '/about'],
-    [/教學/, '/tutorial'],
-    [/工具/, '/tools'],
-    [/聯絡/, '/contact']
+    ['01 About', '/about'],
+    ['02 Tutorial', '/tutorial'],
+    ['03 Tools', '/tools'],
+    ['04 Contact', '/contact']
   ] as const) {
-    const link = index.getByRole('link', { name });
+    const link = index.getByRole('link', { name, exact: true });
     await expect(link).toBeVisible();
     await expect(link).toHaveAttribute('href', href);
   }
