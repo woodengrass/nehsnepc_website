@@ -20,9 +20,11 @@ test('the mobile home page identifies the club and its destinations in Chinese',
 
 test('the home wordmark and index fit at twice the default text size', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 });
+  const session = await page.context().newCDPSession(page);
+  await session.send('Page.setFontSizes', { fontSizes: { standard: 32 } });
   await page.goto('/');
-  await page.addStyleTag({ content: 'html { font-size: 200%; }' });
   await page.evaluate(() => document.fonts.ready);
+  await expect(page.locator('html')).toHaveCSS('font-size', '32px');
 
   const main = page.getByRole('main');
   expect(await main.evaluate((element) => element.scrollWidth)).toBe(375);
