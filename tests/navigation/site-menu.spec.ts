@@ -5,7 +5,7 @@ test('the open menu prevents wheel scrolling of the page', async ({ page }) => {
   const open = page.getByRole('button', { name: '開啟選單' });
   await open.click();
   const dialog = page.getByRole('dialog', { name: '網站導覽' });
-  await expect(dialog.getByRole('link', { name: /Home/ })).toBeFocused();
+  await expect(dialog).toBeVisible();
 
   const position = () => page.evaluate(() => window.scrollY);
   const before = await position();

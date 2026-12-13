@@ -1,35 +1,6 @@
 import Link from 'next/link';
 
-const HOME_LINKS = [
-  {
-    href: '/about',
-    index: '01',
-    title: 'About',
-    localized: '關於我們',
-    description: '了解我們社團，體驗精美的展示頁面與我們的用心'
-  },
-  {
-    href: '/tutorial',
-    index: '02',
-    title: 'Tutorial',
-    localized: '攝影教學',
-    description: '公開的攝影教學，包含不同面向、深度的詳細教學文章'
-  },
-  {
-    href: '/tools',
-    index: '03',
-    title: 'Tools',
-    localized: '實用工具',
-    description: '為輔助日常攝影設計的輕量化工具'
-  },
-  {
-    href: '/contact',
-    index: '04',
-    title: 'Contact',
-    localized: '與我們聯絡',
-    description: '委託拍攝、合作或是其他聯絡我們的需求'
-  }
-] as const;
+import { SITE_NAV_SECTIONS } from '@/components/siteNavPages';
 
 const FILM_FRAMES = [
   `
@@ -496,7 +467,7 @@ export default function Hero() {
           border-t
           border-[rgba(248,247,244,0.35)]
         `} aria-label="網站主要內容">
-          {HOME_LINKS.map((item) => (
+          {SITE_NAV_SECTIONS.map((item, index) => (
             <Link className={`
               grid
               min-h-[clamp(9rem,13vw,13rem)]
@@ -516,7 +487,7 @@ export default function Hero() {
               max-[767px]:min-h-34
               max-[767px]:grid-cols-[2rem_1fr_2rem]
               max-[767px]:gap-2
-            `} href={item.href} key={item.href} prefetch={item.href === '/about' ? false : undefined}>
+            `} href={item.href} key={item.href} prefetch={item.prefetch}>
               <span className={`
                 self-start
                 pt-4
@@ -525,7 +496,7 @@ export default function Hero() {
                 opacity-62
                 max-[767px]:col-start-1
               `}>
-                {item.index}
+                {String(index + 1).padStart(2, '0')}
               </span>
               <span className={`
                 text-[clamp(3.5rem,8vw,8.5rem)]
@@ -549,7 +520,7 @@ export default function Hero() {
                   font-medium
                   tracking-[0.08em]
                 `}>
-                  {item.localized}
+                  {item.indexLabel}
                 </b>
                 <span className={`
                   opacity-62

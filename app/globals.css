@@ -15,7 +15,6 @@
   & a:is(:hover, :focus) {
     border-color: transparent;
     color: inherit;
-    outline: none;
     text-decoration: underline;
     transition: none;
   }
@@ -69,6 +68,12 @@
     overflow: hidden;
   }
 
+  /* The document element is the viewport scroller; locking body alone is insufficient. */
+  html:has(body.menu-open) {
+    overflow: hidden;
+    overscroll-behavior: none;
+  }
+
   /* 管理入口隔離：admin/Keystatic 表面以 [data-admin-root] 標記，
      經由 :has 隱藏全站顆粒與導覽鉻層，無需 pathname 客戶端邏輯。 */
   body:has([data-admin-root]) .grain-overlay,
@@ -117,11 +122,6 @@
     cursor: pointer;
   }
 
-  :focus-visible {
-    outline: 2px solid var(--color-text);
-    outline-offset: 4px;
-  }
-
   @media (max-width: 767px) {
     :root {
       --header-height: 58px;
@@ -145,13 +145,128 @@
   }
 }
 
+/* Both edges remain visible across the site's paper, ink and photography. */
+:focus-visible {
+  outline: 2px solid var(--color-ink);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 2px var(--color-paper);
+}
+
+@media (forced-colors: active) {
+  :focus-visible {
+    outline-color: Highlight;
+  }
+}
+
+.site-nav {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  height: var(--header-height);
+  padding-inline: var(--page-pad);
+}
+
+/* The immersive About viewfinder owns both upper corners and fills the viewport. */
+.site-chrome-nav:has(+ .site-chrome .obscura) {
+  margin-bottom: calc(-1 * var(--header-height));
+}
+
+.site-chrome-nav:has(+ .site-chrome .obscura) .site-nav {
+  justify-content: center;
+}
+
+.site-chrome-nav:has(+ .site-chrome .obscura) .site-nav-trigger[aria-expanded='false'] {
+  background: var(--color-ink);
+  color: var(--color-paper);
+}
+
+.site-nav-trigger {
+  position: relative;
+  z-index: 2;
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  color: var(--color-ink);
+  background: var(--color-paper);
+}
+
+.site-nav-trigger[aria-expanded='true'] {
+  position: fixed;
+  z-index: 200;
+  top: calc((var(--header-height) - 44px) / 2);
+  right: var(--page-pad);
+}
+
+.site-nav-trigger span {
+  grid-area: 1 / 1;
+  width: 28px;
+  height: 2px;
+  background: currentColor;
+  transition: transform var(--transition-fast);
+}
+
+.site-nav-trigger span:first-child { transform: translateY(-8px); }
+.site-nav-trigger span:last-child { transform: translateY(8px); }
+.site-nav-trigger[aria-expanded='true'] span:first-child { transform: rotate(45deg); }
+.site-nav-trigger[aria-expanded='true'] span:nth-child(2) { opacity: 0; }
+.site-nav-trigger[aria-expanded='true'] span:last-child { transform: rotate(-45deg); }
+
+.site-nav-panel {
+  position: fixed;
+  inset: 0;
+  z-index: 150;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-top: var(--header-height) solid var(--color-bg);
+  padding: 1rem var(--page-pad) var(--header-height);
+  background: var(--color-bg);
+  opacity: 0;
+  transition: opacity 400ms ease-in-out;
+}
+
+.site-nav-panel[aria-hidden='false'] {
+  opacity: 1;
+}
+
+.site-nav-link {
+  display: flex;
+  flex-direction: column;
+  font-size: clamp(2.25rem, 8vw, 3rem);
+  font-weight: 700;
+  line-height: 1.05;
+  letter-spacing: -0.02em;
+  opacity: 0;
+  transform: translateY(1.25rem);
+  transition: opacity 400ms ease-in-out, transform 400ms ease-in-out;
+}
+
+.site-nav-link[aria-current='page'] {
+  color: var(--color-red);
+}
+
+.site-nav-panel[aria-hidden='false'] .site-nav-link {
+  opacity: 1;
+  transform: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .site-nav-trigger span,
+  .site-nav-panel,
+  .site-nav-link {
+    transition: none !important;
+  }
+}
+
 /* 全站顆粒：靜態 SVG 噪聲，contain 隔離合成，視覺與原 Tailwind 寫法一致。 */
 .grain-overlay {
   pointer-events: none;
   position: fixed;
   inset: 0;
   z-index: 999;
-  background-image: url("data:image/svg+xml,%3Csvg_viewBox='0_0_512_512'_xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter_id='g'%3E%3CfeTurbulence_type='fractalNoise'_baseFrequency='.72'_numOctaves='4'_stitchTiles='stitch'/%3E%3C/filter%3E%3Crect_width='100%25'_height='100%25'_filter='url(%23g)'/%3E%3C/svg%3E");
+  background-image: url("data:image/svg+xml,%3Csvg%20viewBox='0%200%20512%20512'%20xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter%20id='g'%3E%3CfeTurbulence%20type='fractalNoise'%20baseFrequency='.72'%20numOctaves='4'%20stitchTiles='stitch'/%3E%3C/filter%3E%3Crect%20width='100%25'%20height='100%25'%20filter='url(%23g)'/%3E%3C/svg%3E");
   background-size: 420px 420px;
   background-repeat: repeat;
   opacity: 0.045;

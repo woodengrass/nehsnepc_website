@@ -10,19 +10,21 @@ The visual direction is Commercial Swiss plus editorial photography and restrain
 
 The project uses native `<picture>` and `<img>` rather than `next/image` in most places, so the application owns `srcset`, `sizes`, loading priority, decoding, and crop behavior. Generated AVIF/WebP variants are committed outputs of `npm run images:build`; the normal build does not regenerate them.
 
-Body classes own global scroll lock (`menu-open`, `has-modal`, `is-focus-locked`). Every client component that sets one must remove it during cleanup, including failed initialization and React Strict Mode remounts.
+Body classes identify the owners of global scroll locks (`menu-open`, `has-modal`, `is-focus-locked`). The navigation lock also applies to the document element, so the viewport stays still while the menu itself can scroll. Every client component that sets a lock must remove it during cleanup, including failed initialization and React Strict Mode remounts.
 
-The body order wraps route content and navigation in neutral `.site-chrome` wrappers so admin surfaces can suppress site chrome with pure CSS and no layout JavaScript.
+Separate wrappers let admin surfaces suppress site chrome with CSS and no layout JavaScript. The closed navigation trigger belongs in the page header so it scrolls away before a reader can tap content underneath it. The immersive About viewfinder keeps its full-viewport composition with a trigger between its two upper readouts.
+
+Keyboard focus uses a two-tone indicator because controls can appear on paper, ink, navy and photography.
 
 ## External Contracts
 
-Noto Serif TC loads at runtime through a Google Fonts stylesheet. It is a third-party request: if blocked, typography falls back. The Open Graph image renderer embeds no CJK fonts, so the generated image stays Latin-only by design.
+Noto Serif TC loads at runtime through a Google Fonts stylesheet with a single variable weight range. This keeps the same glyph subsets and avoids repeating the CSS for each weight. It is a third-party request: if blocked, typography falls back. The Open Graph image renderer embeds no CJK fonts, so the generated image stays Latin-only by design.
 
 ## History
 
 The layout expresses intended Cormorant Garamond and Raleway layers through font variables the current layout does not define, so browser fallbacks apply. Keep that distinction until the implementation changes.
 
-The visible navigation is the fixed hamburger menu at all widths; desktop navigation markup exists but stays hidden. The home page carries no GSAP or browser runtime; film frame visibility is decided by CSS media queries before first paint.
+The home page carries no GSAP or browser runtime; film frame visibility is decided by CSS media queries before first paint.
 
 ## Runbook
 
