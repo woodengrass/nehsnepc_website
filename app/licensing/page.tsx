@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 
 import { ARTICLE_LICENSE } from '@/lib/article-license';
-import { CATEGORIES } from '@/lib/content-contract';
+import { CATEGORIES } from '@/lib/article-settings';
 import { UNSPLASH_CREDITS } from '@/lib/unsplash-credits.js';
 
 export const metadata: Metadata = {
