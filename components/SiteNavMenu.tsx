@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { SITE_NAV_PAGES } from './siteNavPages';
 
@@ -39,12 +39,33 @@ export default function SiteNavMenu() {
       }
     }
 
+    const links = panel.querySelectorAll<HTMLAnchorElement>('a[href]');
+    const focusable = [hamburger, ...links];
+    function handleKeydown(event: KeyboardEvent) {
+      // The About viewfinder handles wheel and keyboard input on window.
+      event.stopPropagation();
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        setMenuOpen(false);
+      }
+      if (event.key !== 'Tab') return;
+
+      event.preventDefault();
+      const index = focusable.findIndex((element) => element === document.activeElement);
+      const nextIndex = event.shiftKey
+        ? (index <= 0 ? focusable.length - 1 : index - 1)
+        : (index + 1) % focusable.length;
+      focusable[nextIndex]?.focus();
+    }
+
     const closeOnHistoryNavigation = () => setMenuOpen(false);
+    document.addEventListener('keydown', handleKeydown);
     window.addEventListener('popstate', closeOnHistoryNavigation);
     panel.scrollTop = 0;
-    panel.querySelector('a')?.focus({ preventScroll: true });
+    links[0]?.focus({ preventScroll: true });
 
     return () => {
+      document.removeEventListener('keydown', handleKeydown);
       window.removeEventListener('popstate', closeOnHistoryNavigation);
       document.body.classList.remove('menu-open');
       for (const [element, inert] of background) element.inert = inert;
@@ -52,32 +73,12 @@ export default function SiteNavMenu() {
     };
   }, [menuOpen]);
 
-  function handleKeydown(event: KeyboardEvent<HTMLDivElement>) {
-    // The About viewfinder handles wheel and keyboard input on window.
-    event.stopPropagation();
-    if (!menuOpen) return;
-
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      setMenuOpen(false);
-    }
-    if (event.key !== 'Tab') return;
-
-    event.preventDefault();
-    const links = panelRef.current?.querySelectorAll<HTMLAnchorElement>('a[href]') ?? [];
-    const focusable = [hamburgerRef.current, ...links];
-    const index = focusable.findIndex((element) => element === document.activeElement);
-    const nextIndex = event.shiftKey
-      ? (index <= 0 ? focusable.length - 1 : index - 1)
-      : (index + 1) % focusable.length;
-    focusable[nextIndex]?.focus();
-  }
-
   return (
     <div
       className="site-nav"
       ref={menuRef}
-      onKeyDown={handleKeydown}
+      onKeyDown={menuOpen ? undefined : (event) => event.stopPropagation()}
+      onWheel={menuOpen ? (event) => event.stopPropagation() : undefined}
       {...(menuOpen ? { role: 'dialog', 'aria-modal': true, 'aria-label': '網站導覽' } as const : {})}
     >
       <button
@@ -101,7 +102,6 @@ export default function SiteNavMenu() {
         className="site-nav-panel"
         aria-hidden={!menuOpen}
         inert={!menuOpen}
-        onWheel={(event) => event.stopPropagation()}
       >
         <nav className="mx-auto my-auto flex shrink-0 flex-col gap-6" aria-label="網站主要導覽">
           {SITE_NAV_PAGES.map(({ href, title, localized, prefetch }, index) => {
