@@ -34,8 +34,11 @@ export default function ShootRequestModal({
   const modalCloseRef = useRef<HTMLButtonElement>(null);
   const modalBoxRef = useRef<HTMLDivElement>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
   const continueRef = useRef<HTMLButtonElement>(null);
-  const [confirming, setConfirming] = useState(false);
+  const [confirmation, setConfirmation] = useState<'dirty' | 'submitting' | null>(null);
+  const confirming = confirmation === dismissalState;
+  if (confirmation !== null && !confirming) setConfirmation(null);
 
   const close = () => {
     onCancelPending?.();
@@ -46,7 +49,7 @@ export default function ShootRequestModal({
       case 'pristine':
       case 'accepted': close(); return;
       case 'dirty':
-      case 'submitting': setConfirming(true); return;
+      case 'submitting': setConfirmation(dismissalState); return;
       default: {
         const exhaustive: never = dismissalState;
         return exhaustive;
@@ -54,7 +57,7 @@ export default function ShootRequestModal({
     }
   };
   const cancelConfirmation = () => {
-    setConfirming(false);
+    setConfirmation(null);
     modalCloseRef.current?.focus({ preventScroll: true });
   };
   const cancelPendingOnExit = useEffectEvent(() => onCancelPending?.());
@@ -80,7 +83,7 @@ export default function ShootRequestModal({
     const last = focusable[focusable.length - 1];
     if (event.shiftKey && document.activeElement === first && last) {
       event.preventDefault();
-      last.focus({ preventScroll: true });
+      last.focus();
     } else if (!event.shiftKey && document.activeElement === last && first) {
       event.preventDefault();
       first.focus({ preventScroll: true });
@@ -90,6 +93,35 @@ export default function ShootRequestModal({
   useEffect(() => {
     if (confirming) continueRef.current?.focus({ preventScroll: true });
   }, [confirming]);
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    const scrollArea = scrollRef.current;
+    if (!dialog || !scrollArea) return;
+    const viewport = window.visualViewport;
+    const fitViewport = () => {
+      // A software keyboard can resize only the visual viewport.
+      const unzoomed = viewport?.scale === 1;
+      dialog.style.top = unzoomed ? `${viewport.offsetTop}px` : '';
+      dialog.style.height = unzoomed ? `${viewport.height}px` : '';
+    };
+    fitViewport();
+    viewport?.addEventListener('resize', fitViewport);
+    viewport?.addEventListener('scroll', fitViewport);
+
+    const observer = new ResizeObserver(() => {
+      const focused = document.activeElement;
+      if (focused instanceof HTMLElement && scrollArea.contains(focused)) {
+        focused.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+      }
+    });
+    observer.observe(scrollArea);
+    return () => {
+      observer.disconnect();
+      viewport?.removeEventListener('resize', fitViewport);
+      viewport?.removeEventListener('scroll', fitViewport);
+    };
+  }, []);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -142,6 +174,7 @@ export default function ShootRequestModal({
         inset-0
         z-950
         grid
+        grid-rows-[minmax(0,1fr)]
         place-items-center
         transition-[opacity,visibility]
         duration-[260ms]
@@ -172,71 +205,48 @@ export default function ShootRequestModal({
           relative
           z-1
           flex
-          h-[min(680px,86svh)]
+          h-[min(680px,86%)]
           w-[min(760px,90vw)]
           flex-col
           border
           border-[rgba(17,17,17,0.28)]
           bg-[var(--color-paper)]
-          pt-[3.4rem]
           text-[var(--color-ink)]
           shadow-[1.3rem_1.3rem_0_var(--color-red)]
-          max-[767px]:h-[calc(100dvh-4rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))]
+          max-[767px]:h-[calc(100%-4rem)]
           max-[767px]:w-[calc(100vw-2rem)]
           max-[767px]:shadow-[0.7rem_0.7rem_0_var(--color-red)]
+          [@media(max-height:480px)]:h-[calc(100%-1.5rem)]
         `}
         ref={modalBoxRef}
       >
-        <p
-          id="shoot-request-dialog-title"
-          className={`
-            absolute
-            top-[1.2rem]
-            left-6
-            right-32
-            truncate
-            text-[0.62rem]
-            tracking-[0.14em]
-            text-[rgba(17,17,17,0.58)]
-            uppercase
-            max-[767px]:left-[0.8rem]
-          `}
-        >
-          02 / SHOOT REQUEST / 接拍申請
-        </p>
-        <button
-          className={`
-            absolute
-            top-0
-            right-0
-            h-12
-            min-w-28
-            border-b
-            border-l
-            border-[rgba(17,17,17,0.25)]
-            text-[0.6rem]
-            tracking-[0.12em]
-            uppercase
-            hover:bg-[var(--color-blue)]
-            hover:text-[var(--color-paper)]
-          `}
-          ref={modalCloseRef}
-          type="button"
-          onClick={requestDismissal}
-        >
-          Close / 關閉
-        </button>
+        <header className="flex min-h-12 shrink-0 items-stretch justify-between gap-2">
+          <p
+            id="shoot-request-dialog-title"
+            className="self-center py-2 pl-6 text-[0.62rem] tracking-[0.14em] text-[var(--color-muted)] uppercase max-[767px]:pl-3"
+          >
+            02 / SHOOT REQUEST / <span className="whitespace-nowrap">接拍申請</span>
+          </p>
+          <button
+            className="min-h-12 min-w-28 shrink-0 border-b border-l border-[rgba(17,17,17,0.25)] px-2 text-xs tracking-[0.08em] uppercase hover:bg-[var(--color-blue)] hover:text-[var(--color-paper)] max-[767px]:min-w-21"
+            ref={modalCloseRef}
+            type="button"
+            onClick={requestDismissal}
+          >
+            Close / 關閉
+          </button>
+        </header>
         {confirming ? (
           <section className="space-y-4 border-b border-[rgba(17,17,17,0.25)] p-6" aria-label="確認關閉表單">
             <p role="status">{dismissalState === 'submitting'
               ? '停止等待不代表已取消送出。' : '尚未送出的內容將不會保留。'}</p>
             <div className="flex flex-wrap gap-4">
-              <button ref={continueRef} type="button" onClick={cancelConfirmation}>繼續填寫</button>
-              <button type="button" onClick={close}>確認關閉</button>
+              <button className="min-h-11" ref={continueRef} type="button" onClick={cancelConfirmation}>繼續填寫</button>
+              <button className="min-h-11" type="button" onClick={close}>確認關閉</button>
             </div>
           </section>
         ) : null}
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+        <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
           <div inert={confirming}>{children}</div>
         </div>
       </div>

@@ -44,7 +44,7 @@ test('field parity: ten labels, required split, native types and notices', async
     ['applicant', 'eventName', 'email', 'eventDate', 'startTime', 'endTime', 'eventDetails']);
   expect(controls.map((control) => control.label?.replace('（必填）', ''))).toEqual([
     '申請單位/申請人', '活動名稱', 'Email', '電話號碼（非必填）', '其他聯絡方式（建議填寫以利快速溝通）',
-    '活動日期', '活動時段', '至', '活動性質與詳情', '備註（非必填）']);
+    '活動日期', '活動開始時間', '活動結束時間', '活動性質與詳情', '備註（非必填）']);
   expect(controls.map((control) => control.type)).toEqual(['text', 'text', 'email', 'tel', 'text', 'date', 'time', 'time', 'textarea', 'textarea']);
   await expect(page.getByText('以下為接拍申請須知，請仔細閱讀後再申請，感謝理解', { exact: true })).toBeVisible();
   await expect(page.locator('#shoot-request-dialog ol li')).toHaveText([
@@ -58,13 +58,35 @@ for (const invalid of ['missing', 'email'] as const) test(`local validation: ${i
   // Given: valid text with one invalid required field and an already verified token.
   await open(page); await fill(page); await ready(page); await contact.captcha('verify');
   const key = invalid === 'missing' ? 'applicant' : 'email';
-  await field(page, key).fill(invalid === 'missing' ? '   ' : 'invalid-email');
+  await field(page, key).fill(invalid === 'missing' ? '   ' : 'test@example..com');
   // When: submit the invalid local data.
   await page.getByRole('button', { name: '送出申請', exact: true }).click();
   // Then: the first invalid field is focused/associated and no transport starts.
   await expect(field(page, key)).toBeFocused(); await expect(field(page, key)).toHaveAttribute('aria-invalid', 'true');
   await expect(field(page, key)).toHaveAttribute('aria-describedby', `shoot-request-${key}-error`);
   await expect(field(page, 'eventDetails')).toHaveValue(values.eventDetails); expect(contact.requests).toHaveLength(0);
+});
+
+test('correcting flagged fields and verifying captcha clears errors without moving focus', async ({ page, contact }) => {
+  await open(page); await ready(page);
+  const submit = page.getByRole('button', { name: '送出申請', exact: true });
+  await submit.click();
+  await expect(field(page, 'applicant')).toBeFocused();
+  await expect(field(page, 'applicant')).toHaveAttribute('aria-invalid', 'true');
+  await field(page, 'applicant').fill(values.applicant);
+  await expect(field(page, 'applicant')).toHaveAttribute('aria-invalid', 'false');
+  await expect(field(page, 'applicant')).toBeFocused();
+  await expect(field(page, 'eventName')).toHaveAttribute('aria-invalid', 'true');
+
+  await fill(page);
+  await submit.click();
+  const captchaError = page.getByRole('heading', { name: '請先完成人機驗證，再送出申請。' });
+  await expect(captchaError).toBeFocused();
+  const verify = page.frameLocator('iframe[title="hCaptcha test widget"]').getByRole('button', { name: 'Verify test captcha' });
+  await verify.click();
+  await expect(captchaError).toHaveCount(0);
+  await expect(verify).toBeFocused();
+  expect(contact.requests).toHaveLength(0);
 });
 
 test('form status: double-click single POST then accepted, reset and singleton SDK', async ({ page, contact }, info) => {
@@ -107,6 +129,8 @@ for (const [outcome, label, message] of [
   test(`${label} retains text, does not retry and requires a fresh token`, async ({ page, contact }, info) => {
     // Given: one registered failure with a verified token and optional fields empty.
     await open(page); await fill(page); await ready(page); await contact.captcha('verify');
+    await expect(page.getByRole('dialog').getByRole('link', { name: 'contact@nehsnepc.com' })).toHaveCount(0);
+    await expect(page.getByRole('dialog').getByRole('button', { name: '複製 Email' })).toHaveCount(0);
     for (const key of ['phone', 'otherContact', 'notes']) await field(page, key).fill('');
     await page.clock.install(); contact.enqueue(outcome);
     // When: submit once; a stalled transport reaches the actual 20-second timeout.
@@ -115,6 +139,9 @@ for (const [outcome, label, message] of [
     if (outcome === 'stalled') await page.clock.fastForward(20_001);
     // Then: local error focus and unchanged text, with no automated resend or reused token.
     await expect(page.getByRole('heading', { name: message })).toBeFocused();
+    await expect(page.getByRole('dialog').getByRole('link', { name: 'contact@nehsnepc.com' }))
+      .toHaveAttribute('href', 'mailto:contact@nehsnepc.com');
+    await expect(page.getByRole('dialog').getByRole('button', { name: '複製 Email' })).toBeInViewport({ ratio: 1 });
     if (outcome === 'stalled') await page.screenshot({ path: `${E}/last-two-stalled-timeout-${info.project.name}.png` });
     await expect(field(page, 'eventDetails')).toHaveValue(values.eventDetails); await expect(field(page, 'applicant')).toHaveValue(values.applicant);
     await page.clock.fastForward(30_000); expect(contact.requests).toHaveLength(1);
@@ -146,13 +173,21 @@ for (const event of ['expire', 'challenge-expire', 'error'] as const) test(`capt
 
 test('captcha lifecycle: blocked script keeps fields editable, zero POST and explicit retry', async ({ page, contact }) => {
   // Given: the SDK route is blocked, not a runtime verification bypass.
+  await page.addInitScript(() => Object.defineProperty(navigator, 'clipboard', {
+    value: { writeText: async (text: string) => { sessionStorage.setItem('copied-email', text); } },
+  }));
   contact.blockCaptchaScript(); await open(page);
   // When: the loader fails and the visitor fills/submits anyway.
   await expect(page.getByText('驗證服務無法載入，請稍後重試，或改用 Email 聯絡。')).toBeVisible(); await fill(page);
   await page.getByRole('button', { name: '送出申請', exact: true }).click();
-  // Then: text remains editable, submit stands alone, and retry never invents a token.
+  // Then: users can copy or open the email without discarding the form; retry never invents a token.
   expect(contact.requests).toHaveLength(0); await expect(field(page, 'email')).toBeEnabled();
-  await expect(page.locator('#shoot-request-dialog a[href^="mailto:"]')).toHaveCount(0);
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByRole('link', { name: 'contact@nehsnepc.com' })).toHaveAttribute('href', 'mailto:contact@nehsnepc.com');
+  await dialog.getByRole('button', { name: '複製 Email' }).click();
+  await expect(dialog.getByText('已複製 Email 地址', { exact: true })).toBeVisible();
+  expect(await page.evaluate(() => sessionStorage.getItem('copied-email'))).toBe('contact@nehsnepc.com');
+  await expect(field(page, 'email')).toHaveValue(SYNTHETIC_EMAIL);
   await expect(page.locator('button[type="submit"]').locator('..').locator(':scope > *')).toHaveCount(1);
   await expect(page.getByRole('link', { name: 'Web3Forms 隱私權政策（另開視窗）' })).toHaveAttribute('href', 'https://web3forms.com/privacy');
   const previousLoads = contact.sdkRequests.length;
@@ -185,7 +220,9 @@ test('pristine Close, Escape and backdrop restore focus and scroll with one capt
   await page.locator('#shootTrigger').scrollIntoViewIfNeeded(); const scroll = await page.evaluate(() => window.scrollY);
   await page.locator('#shootTrigger').click(); await ready(page); await expect(close(page)).toBeFocused();
   await page.keyboard.press('Tab'); await expect(field(page, 'applicant')).toBeFocused();
-  await close(page).focus(); await page.keyboard.press('Shift+Tab'); await expect(page.getByRole('button', { name: '送出申請', exact: true })).toBeFocused();
+  const submit = page.getByRole('button', { name: '送出申請', exact: true });
+  await close(page).focus(); await page.keyboard.press('Shift+Tab'); await expect(submit).toBeFocused();
+  await expect(submit).toBeInViewport({ ratio: 1 });
   await page.keyboard.press('Tab'); await expect(close(page)).toBeFocused();
   // Start the first check with the modal already open for the focus loop above.
   await close(page).click();
@@ -243,6 +280,29 @@ test('dirty modal allows continuing or discarding and warns before ending a pend
   await expect(page.locator('#shoot-request-dialog')).toHaveCount(0); await expect(page.locator('body')).not.toHaveClass(/has-modal/);
   await page.locator('#shootTrigger').click(); await expect(field(page, 'applicant')).toHaveValue(''); expect(contact.requests).toHaveLength(1);
 });
+
+for (const outcome of ['success', 'rejected'] as const) {
+  test(`pending close confirmation yields to ${outcome} before discard`, async ({ page, contact }) => {
+    await open(page); await fill(page); await ready(page); await contact.captcha('verify');
+    const pending = contact.defer(outcome);
+    await page.getByRole('button', { name: '送出申請', exact: true }).click();
+    await expect.poll(() => contact.requests.length).toBe(1);
+    await close(page).click();
+    await expect(page.getByRole('button', { name: '繼續填寫' })).toBeFocused();
+
+    pending.release();
+    await expect(page.getByRole('region', { name: '確認關閉表單' })).toHaveCount(0);
+    if (outcome === 'success') {
+      await expect(page.getByRole('heading', { name: /^申請已送出/ })).toBeFocused();
+      await expect(page.getByRole('button', { name: '再填一份' })).toBeVisible();
+    } else {
+      await expect(page.getByRole('heading', { name: /^目前無法完成送出/ })).toBeFocused();
+      await expect(field(page, 'applicant')).toHaveValue(values.applicant);
+      await field(page, 'applicant').fill('可繼續編輯');
+    }
+    expect(contact.requests).toHaveLength(1);
+  });
+}
 
 test('background isolation: existing inert and scroll lock ownership restored', async ({ page }) => {
   // Given: a pre-inert branch and an existing owner's body lock.
@@ -345,4 +405,25 @@ test('page-channel regressions: accordion hidden controls skipped until expanded
   await expect(page.locator('#shootTrigger')).toBeFocused();
   await page.locator('[aria-controls="acc-social-body"]').click(); await page.locator('[aria-controls="acc-social-body"]').focus();
   await page.keyboard.press('Tab'); await expect(page.locator('#acc-social-body a')).not.toBeFocused();
+});
+
+test('short viewports let visitors scroll to every contact channel', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  for (const viewport of [{ width: 844, height: 390 }, { width: 1280, height: 540 }]) {
+    await page.setViewportSize(viewport);
+    await page.goto('/contact');
+    await page.locator('[aria-controls="acc-contact-body"]').click();
+    await page.locator('#copyEmail').focus();
+    await page.keyboard.press('Tab');
+    await expect(page.locator('#shootTrigger')).toBeFocused();
+    await page.keyboard.press('Tab');
+    const social = page.locator('[aria-controls="acc-social-body"]');
+    await expect(social).toBeFocused();
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Tab');
+    const instagram = page.locator('#acc-social-body a');
+    await expect(instagram).toBeFocused();
+    await expect(instagram).toBeInViewport({ ratio: 1 });
+    expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+  }
 });
