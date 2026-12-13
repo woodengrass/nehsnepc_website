@@ -1,5 +1,3 @@
-export type ToolStatus = 'available' | 'coming-soon';
-
 interface ToolBase {
   id: string;
   title: string;

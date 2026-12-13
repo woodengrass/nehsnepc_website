@@ -18,7 +18,7 @@ The legacy `lib/exposure/exposure_calculator.js` DOM engine was deleted along wi
 
 ## Runbook
 
-When adding a tool: create the route first, add the catalogue entry with sitemap coverage and meaningful image alternatives, and verify unavailable entries stay non-interactive across desktop, tablet, and mobile widths.
+When adding a tool: create the route first and add the catalogue entry with meaningful image alternatives. Available entries are included in the sitemap automatically. Verify unavailable entries stay non-interactive across desktop, tablet, and mobile widths.
 
 When changing the calculator: verify presets and formulas against expected photographic stops, exercise direct input (valid, invalid, out-of-preset), target locking under every lock combination including all-locked, ND compensation with zero, one, and multiple filters, both flash modes after ISO, aperture, and ND changes, and baseline semantics with route remount cleanup. Test at desktop and mobile widths plus 320px and 390px with mouse, touch, keyboard-only navigation, and reduced motion, and confirm no document-level horizontal overflow.
 
