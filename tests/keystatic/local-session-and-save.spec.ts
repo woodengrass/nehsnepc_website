@@ -10,7 +10,7 @@ import { parseArticleFrontmatter } from '../../lib/article-frontmatter';
 
 const ROOT = process.cwd();
 
-test.describe('local editor session and save behavior', () => {
+test.describe('local editor sessions and saves', () => {
   test('local editing opens without a GitHub session', async ({ browser }) => {
     // Fresh context: zero cookies, zero storage — no session of any kind.
     const context = await browser.newContext();
