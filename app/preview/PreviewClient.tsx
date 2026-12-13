@@ -28,7 +28,7 @@ function ShellNote() {
   return (
     <p className="mt-4 border-l-4 border-[var(--color-red)] bg-[rgba(104,19,28,0.08)] px-5 py-4 text-[0.85rem] leading-[1.9] text-[var(--color-text)]">
       僅顯示已儲存的提交：此頁讀取 GitHub 上的已提交檔案，未按儲存的打字內容不會出現在這裡。內容為公開儲存庫的公開文章，SEO／JSON-LD
-      不在此預覽。3D 模型使用已部署站點的檔案，未部署的分支模型不會出現在此頁。
+      不在此預覽。
     </p>
   );
 }
