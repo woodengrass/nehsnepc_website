@@ -298,7 +298,7 @@ async function uploadThroughChooser(
 }
 
 async function uploadFigureThroughModal(page: Page, filePath: string) {
-  const dialog = await openBlockModal(page, '寬度');
+  const dialog = await openBlockModal(page, '替代文字');
   await uploadThroughChooser(
     page,
     dialog.getByRole('button', { name: 'Choose file', exact: true }).first(),

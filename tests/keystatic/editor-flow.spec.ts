@@ -45,7 +45,7 @@ test.describe('editor flow: components + keyboard + mobile', () => {
     const snapshotPath = path.join(EVIDENCE_DIR, 'flow-a11y-entry.json');
     writeFileSync(snapshotPath, `${JSON.stringify({ url: page.url(), snapshot }, null, 2)}\n`, 'utf8');
     await info.attach('entry accessibility snapshot', { path: snapshotPath, contentType: 'application/json' });
-    await expectModalWith(page, '寬度');
+    await expectModalWith(page, '替代文字');
     await expectModalWith(page, '類型');
     await expectModalWith(page, '模型路徑');
   });

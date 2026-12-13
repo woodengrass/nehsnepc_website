@@ -39,8 +39,9 @@
  */
 
 import { createHash } from 'node:crypto';
-import { execFile, spawn, type ChildProcess } from 'node:child_process';
+import { execFile, execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import {
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -57,7 +58,8 @@ import path from 'node:path';
 const ROOT = process.cwd();
 const ARTICLES_DIR = path.join(ROOT, 'content', 'articles');
 const ASSETS_SLUG_DIR = path.join(ROOT, 'assets', 'articles', 'keystatic-verify');
-const GENERATED_SLUG_DIR = path.join(ROOT, 'public', 'images', 'generated', 'articles', 'keystatic-verify');
+const GENERATED_DIR = path.join(ROOT, 'public', 'images', 'generated', 'articles');
+const GENERATED_SLUG_DIR = path.join(GENERATED_DIR, 'keystatic-verify');
 const MANIFEST_FILE = path.join(ROOT, 'public', 'images', 'generated', 'articles.manifest.json');
 const NEXT_DIR = path.join(ROOT, '.next');
 const EVIDENCE_DIR = path.join(ROOT, '.agent', 'evidence');
@@ -277,8 +279,26 @@ function writePhase(name: string, data: Record<string, unknown>): void {
   writeFileSync(path.join(PHASES_DIR, `${name}.json`), `${JSON.stringify({ phase: name, at: new Date().toISOString(), ...data }, null, 2)}\n`, 'utf8');
 }
 
-function assertIncludes(haystack: string, needle: string, label: string): void {
-  if (!haystack.includes(needle)) throw new Error(`${label}: expected to contain ${JSON.stringify(needle)}`);
+function checkPreviewUrls() {
+  const branch = 'preview/photographer';
+  for (const [mode, localFlag, expected] of [
+    ['local', '1', `/tutorial/${SLUG}`],
+    ['github', '0', `/preview?slug=${SLUG}&branch=${branch}`]
+  ]) {
+    const href = execFileSync(process.execPath, ['--import', 'tsx', '--input-type=module', '--eval', `
+      import config from './keystatic.config.ts';
+      if (config.storage.kind !== ${JSON.stringify(mode)}) throw new Error('Unexpected storage kind');
+      console.log(config.collections.articles.previewUrl
+        .replace('{slug}', ${JSON.stringify(SLUG)})
+        .replace('{branch}', ${JSON.stringify(branch)}));
+    `], {
+      cwd: ROOT,
+      env: { ...process.env, NODE_ENV: 'development', NEXT_PUBLIC_KEYSTATIC_LOCAL_MODE: localFlag },
+      encoding: 'utf8',
+      timeout: 15_000
+    }).trim();
+    if (href !== expected) throw new Error(`Keystatic ${mode} Preview generated ${href}, expected ${expected}`);
+  }
 }
 
 type SurfaceStatuses = {
@@ -313,7 +333,8 @@ async function checkSurfaces(base: string, expectPresent: boolean): Promise<{ st
   const slugPath = `/tutorial/${SLUG}`;
   const shared: Record<string, boolean> = {
     adminHasGateway: admin.text.includes('data-admin-root') && admin.text.includes('儲存與發佈'),
-    sitemapHasTutorialLinks: sitemap.text.includes('/tutorial/')
+    sitemapHasTutorialLinks: sitemap.text.includes('/tutorial/'),
+    topicCategoryClean: !topicCategory.text.includes(slugPath)
   };
   const detail: Record<string, boolean> = expectPresent
     ? {
@@ -504,9 +525,7 @@ async function main(): Promise<void> {
     ownsFixture = true;
     const savedStat = statSync(FIXTURE_FILE);
     const savedHash = sha256File(FIXTURE_FILE);
-    const keystaticConfig = readFileSync(path.join(ROOT, 'keystatic.config.ts'), 'utf8');
-    assertIncludes(keystaticConfig, "previewUrl: '/tutorial/{slug}'", 'keystatic previewUrl');
-    assertIncludes(keystaticConfig, 'EditorFigurePreview', 'figure component preview retained');
+    checkPreviewUrls();
     const phase1 = { seededMtimeMs: savedStat.mtimeMs, seededSha256: savedHash, previewUrlAssert: 'pass' };
     writePhase('01-draft-fixture', phase1);
     (evidence.phases as Record<string, unknown>)['draftFixture'] = phase1;
@@ -517,6 +536,10 @@ async function main(): Promise<void> {
     if (existsSync(NEXT_DIR)) {
       buildBackupDir = mkdtempSync(path.join(path.dirname(EVIDENCE_FILE), 'next-backup-'));
       renameSync(NEXT_DIR, path.join(buildBackupDir, '.next'));
+    }
+    if (existsSync(GENERATED_DIR)) {
+      buildBackupDir ??= mkdtempSync(path.join(path.dirname(EVIDENCE_FILE), 'next-backup-'));
+      cpSync(GENERATED_DIR, path.join(buildBackupDir, 'article-images'), { recursive: true });
     }
     ownsBuildDir = true;
     ranImageGenerator = true;
@@ -616,6 +639,10 @@ async function main(): Promise<void> {
     if (ownsFixture) rmSync(FIXTURE_FILE, { force: true });
     if (ownsInvalidFixture) rmSync(INVALID_FILE, { force: true });
     if (ranImageGenerator) {
+      rmSync(GENERATED_DIR, { recursive: true, force: true });
+      if (buildBackupDir && existsSync(path.join(buildBackupDir, 'article-images'))) {
+        renameSync(path.join(buildBackupDir, 'article-images'), GENERATED_DIR);
+      }
       if (manifestBefore === null) rmSync(MANIFEST_FILE, { force: true });
       else writeFileSync(MANIFEST_FILE, manifestBefore);
     }

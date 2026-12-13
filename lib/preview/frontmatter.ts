@@ -16,10 +16,10 @@
  */
 
 import { z } from 'zod';
+import { ARTICLE_GENERATED_PREFIX, CATEGORY_IDS, MIN_ALT_LENGTH, isCategoryId, isIsoCalendarDate } from '../article-settings';
+import { frontmatterStrictSchema, isAllowedCoverPath } from '../content-contract';
 
-export const PREVIEW_CATEGORIES = ['basic', 'topic', 'news'] as const;
-
-export type PreviewCategory = (typeof PREVIEW_CATEGORIES)[number];
+const frontmatterKeys = frontmatterStrictSchema.keyof();
 
 const looseSchema = z.object({
   title: z.string().min(1),
@@ -152,19 +152,6 @@ export function parseYamlSubset(source: string): { record: Record<string, unknow
   return { record, exotic };
 }
 
-const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
-
-function isCalendarDate(value: string): boolean {
-  if (!ISO_DATE_RE.test(value)) return false;
-  const dt = new Date(`${value}T00:00:00Z`);
-  return (
-    !Number.isNaN(dt.getTime()) &&
-    dt.getUTCFullYear() === Number(value.slice(0, 4)) &&
-    dt.getUTCMonth() + 1 === Number(value.slice(5, 7)) &&
-    dt.getUTCDate() === Number(value.slice(8, 10))
-  );
-}
-
 /** Client reading-time twin of `readingMinutes` in `lib/content.ts` (CJK/400 + latin/220, min 1). */
 export function previewReadingMinutes(text: string): number {
   const cjk = (text.match(/[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]/g) ?? []).length;
@@ -190,7 +177,11 @@ export function parsePreviewMdx(raw: string, fallbackSlug: string): PreviewParse
     record = parsed;
     for (const note of exotic) warnings.push(note);
   }
-  const date = typeof record.date === 'string' && isCalendarDate(record.date) ? record.date : undefined;
+  for (const key of Object.keys(record)) {
+    if (key === 'license') warnings.push('不可設定 license：所有文章均採 CC BY-SA 4.0，正式建置會失敗。');
+    else if (!frontmatterKeys.safeParse(key).success) warnings.push(`未知的 frontmatter 欄位「${key}」，正式建置會失敗。`);
+  }
+  const date = typeof record.date === 'string' && isIsoCalendarDate(record.date) ? record.date : undefined;
   const shaped: Record<string, unknown> = {
     title: typeof record.title === 'string' && record.title.length > 0 ? record.title : fallbackSlug,
     description: typeof record.description === 'string' ? record.description : '',
@@ -228,11 +219,11 @@ export function parsePreviewMdx(raw: string, fallbackSlug: string): PreviewParse
       warnings.push('缺少 description，正式建置會失敗。');
     }
     if (!date) warnings.push(`date「${String(record.date)}」不是有效 ISO 日期（YYYY-MM-DD），正式建置會失敗。`);
-    if (data.updated !== undefined && !isCalendarDate(data.updated)) {
+    if (data.updated !== undefined && !isIsoCalendarDate(data.updated)) {
       warnings.push(`updated「${data.updated}」不是有效 ISO 日期，正式建置會失敗。`);
     }
-    if (!(PREVIEW_CATEGORIES as readonly string[]).includes(data.category)) {
-      warnings.push(`category「${data.category}」不在 basic／topic／news 之中，正式建置會失敗。`);
+    if (!isCategoryId(data.category)) {
+      warnings.push(`category「${data.category}」不在 ${CATEGORY_IDS.join('／')} 之中，正式建置會失敗。`);
     }
     const tags = data.tags;
     const seen = new Set<string>();
@@ -245,10 +236,12 @@ export function parsePreviewMdx(raw: string, fallbackSlug: string): PreviewParse
     const hasCover = data.cover !== undefined && data.cover.trim().length > 0;
     const hasAlt = data.coverAlt !== undefined && data.coverAlt.trim().length > 0;
     if (hasCover !== hasAlt) warnings.push('cover／coverAlt 須成對出現，正式建置會失敗。');
-    if (hasCover && !data.cover!.startsWith('/images/generated/articles/')) {
-      warnings.push('cover 路徑須位於 /images/generated/articles/ 下，正式建置會失敗。');
+    if (hasCover && !isAllowedCoverPath(data.cover!)) {
+      warnings.push(`cover 路徑須位於 ${ARTICLE_GENERATED_PREFIX} 下，並使用支援的圖片格式，正式建置會失敗。`);
     }
-    if (hasAlt && data.coverAlt!.trim().length < 4) warnings.push('coverAlt 至少需要 4 個字，正式建置會失敗。');
+    if (hasAlt && data.coverAlt!.trim().length < MIN_ALT_LENGTH) {
+      warnings.push(`coverAlt 至少需要 ${MIN_ALT_LENGTH} 個字，正式建置會失敗。`);
+    }
   }
   return { data, body, warnings };
 }

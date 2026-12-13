@@ -26,6 +26,8 @@ export const PREVIEW_SOURCE_PREFIX = 'assets/articles/';
 
 export type PreviewManifestItem = {
   widths: number[];
+  width?: number;
+  height?: number;
 };
 
 export type PreviewManifest = {
@@ -35,6 +37,8 @@ export type PreviewManifest = {
 export type PreviewImageSet = {
   rel: string;
   widths: number[];
+  width?: number;
+  height?: number;
   avifSrcSet: string;
   webpSrcSet: string;
   fallbackSrc: string;
@@ -104,7 +108,7 @@ export function previewImageSet(
   if (!isManagedPreviewSrc(src)) return null;
   const rel = src.slice(PREVIEW_GENERATED_PREFIX.length).split('?')[0].split('#')[0];
   const item = manifest?.items[rel];
-  if (!item || !Array.isArray(item.widths) || item.widths.length === 0) {
+  if (!item || !Array.isArray(item.widths)) {
     return manifest ? { missing: true } : null;
   }
   const slash = rel.lastIndexOf('/');
@@ -118,6 +122,8 @@ export function previewImageSet(
     set: {
       rel,
       widths,
+      width: item.width,
+      height: item.height,
       avifSrcSet: widths.map((width) => `${prefix}-${width}.avif ${width}w`).join(', '),
       webpSrcSet: widths.map((width) => `${prefix}-${width}.webp ${width}w`).join(', '),
       fallbackSrc: src

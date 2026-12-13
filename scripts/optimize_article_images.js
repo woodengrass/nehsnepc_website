@@ -15,12 +15,12 @@
  *
  * Only non-upscaled widths from [640, 1280, 1920] are emitted; the fallback
  * is capped at 1920 wide but always emitted (even for sub-640 sources).
- * Measured widths are recorded in the atomic manifest
+ * Oriented dimensions and variant widths are recorded in the atomic manifest
  * `public/images/generated/articles.manifest.json`, from which `TutorialCover`
  * and `Figure` derive their srcsets. Unchanged sources (mtimeMs + size) are
  * skipped so warm restarts stay instant and committed non-article binaries
  * are never touched. Exit 1 on a rejected reference or Sharp/parse/write failure.
- * Orphan pruning is opt-in via `--prune` (default off).
+ * Production uses --published-only and prunes every unreferenced output.
  *
  * Other families (hero/contact/logo/exposure/satellite) stay owned by
  * `scripts/optimize_images.js` — this script never reads or writes them.
@@ -31,30 +31,26 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { createProcessor } from '@mdx-js/mdx';
-import remarkGfm from 'remark-gfm';
 import sharp from 'sharp';
 
 import { parseArticleFrontmatter } from '../lib/article-frontmatter.ts';
+import { inspectArticleBody } from '../lib/article-mdx-options.ts';
+import {
+  ARTICLE_GENERATED_PREFIX as GENERATED_PREFIX, ARTICLE_SOURCE_ROOT, MAX_ARTICLE_IMAGE_BYTES, hasImageExtension
+} from '../lib/article-settings.ts';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(here, '..');
 const ARTICLES_DIR = path.join(ROOT, 'content', 'articles');
-const SOURCE_ROOT = path.join(ROOT, 'assets', 'articles');
-const OUTPUT_DIR = path.join(ROOT, 'public', 'images', 'generated', 'articles');
+const SOURCE_ROOT = path.join(ROOT, ARTICLE_SOURCE_ROOT);
+const OUTPUT_DIR = path.join(ROOT, 'public', GENERATED_PREFIX);
 const MANIFEST_PATH = path.join(ROOT, 'public', 'images', 'generated', 'articles.manifest.json');
-const GENERATED_PREFIX = '/images/generated/articles/';
 
 const CANDIDATE_WIDTHS = [640, 1280, 1920];
 const FALLBACK_MAX_WIDTH = 1920;
-const MAX_BYTES = 8 * 1024 * 1024;
-
-// Lowercase allowlist (input discovery). Everything else — .svg, RAW
-// (.raw/.cr2/.cr3/.nef/.arw/.dng/.orf/.rw2), .tif/.tiff/.psd/.heic,
-// video (.mp4/.mov/.webm/.avi/.mkv), .glb, etc. — is rejected with a warning.
-const ALLOWED_EXTS = new Set(['.jpg', '.jpeg', '.png', '.webp', '.avif']);
-
-const PRUNE = process.argv.includes('--prune');
+const MANIFEST_VERSION = 2;
+const publishedOnly = process.argv.includes('--published-only');
+const prune = process.argv.includes('--prune') || publishedOnly;
 
 const summary = { added: 0, updated: 0, skipped: 0, failed: 0 };
 const warnings = [];
@@ -117,8 +113,7 @@ function discoverFiles() {
         continue;
       }
       const rel = path.relative(SOURCE_ROOT, abs);
-      const ext = path.extname(name).toLowerCase();
-      if (!ALLOWED_EXTS.has(ext)) {
+      if (!hasImageExtension(name)) {
         warn(`unsupported type skipped: ${rel} (ext ${path.extname(name) || '(none)'})`);
         continue;
       }
@@ -126,8 +121,8 @@ function discoverFiles() {
         warn(`0-byte file skipped: ${rel}`);
         continue;
       }
-      if (st.size > MAX_BYTES) {
-        warn(`over 8 MiB budget skipped pre-sharp: ${rel} (${st.size} bytes)`);
+      if (st.size > MAX_ARTICLE_IMAGE_BYTES) {
+        warn(`over ${MAX_ARTICLE_IMAGE_BYTES / 1024 ** 2} MiB budget skipped pre-sharp: ${rel} (${st.size} bytes)`);
         continue;
       }
       if (rel.includes('..')) {
@@ -140,30 +135,9 @@ function discoverFiles() {
   return found.sort((a, b) => (a.rel < b.rel ? -1 : 1));
 }
 
-function referencedImages(content, cover, parser) {
-  const images = [cover];
-  const definitions = new Map();
-  const imageReferences = new Set();
-  const nodes = [parser.parse(content)];
-  while (nodes.length > 0) {
-    const node = nodes.pop();
-    if (node.children) nodes.push(...node.children);
-    if (node.type === 'image') images.push(node.url);
-    if (node.type === 'imageReference') imageReferences.add(node.identifier);
-    if (node.type === 'definition') definitions.set(node.identifier, node.url);
-    if (node.type !== 'mdxJsxFlowElement' && node.type !== 'mdxJsxTextElement') continue;
-    const attribute = { Figure: 'src', img: 'src', Model3D: 'poster' }[node.name];
-    if (!attribute) continue;
-    const value = node.attributes.find((item) => item.name === attribute)?.value;
-    images.push(typeof value === 'string' ? value : value?.data?.estree?.body[0]?.expression?.value);
-  }
-  for (const identifier of imageReferences) images.push(definitions.get(identifier));
-  return images;
-}
-
-function checkReferencedSources(entries) {
-  if (!fs.existsSync(ARTICLES_DIR)) return;
-  const parser = createProcessor({ remarkPlugins: [remarkGfm] });
+async function collectPublishedImages(entries) {
+  const published = new Set();
+  if (!fs.existsSync(ARTICLES_DIR)) return published;
   const available = new Set(entries.map(({ rel }) => rel));
   const files = fs.readdirSync(ARTICLES_DIR, { withFileTypes: true });
   for (const file of files) {
@@ -172,11 +146,15 @@ function checkReferencedSources(entries) {
     const articlePath = path.relative(ROOT, article).split(path.sep).join('/');
     try {
       const { data, content } = parseArticleFrontmatter(fs.readFileSync(article, 'utf8'));
-      for (const image of new Set(referencedImages(content, data.cover, parser))) {
+      const { images } = await inspectArticleBody(content);
+      for (const image of new Set([data.cover, ...images.map(({ src }) => src)])) {
         if (typeof image !== 'string' || !image.trim().startsWith(GENERATED_PREFIX)) continue;
         const value = image.trim();
         const rel = value.slice(GENERATED_PREFIX.length).split(/[?#]/, 1)[0];
-        if (available.has(rel)) continue;
+        if (available.has(rel)) {
+          if (data.draft !== true) published.add(rel);
+          continue;
+        }
         summary.failed += 1;
         console.error(`[images:articles] ERROR ${articlePath}: ${value} cannot be generated from ${path.join('assets', 'articles', rel)}`);
       }
@@ -185,20 +163,22 @@ function checkReferencedSources(entries) {
       console.error(`[images:articles] ERROR ${articlePath}: unable to read image references: ${error.message}`);
     }
   }
+  return published;
 }
 
 function readManifest() {
+  const empty = { version: MANIFEST_VERSION, items: {} };
   try {
-    if (!fs.existsSync(MANIFEST_PATH)) return { version: 1, generatedAt: null, tools: null, items: {} };
+    if (!fs.existsSync(MANIFEST_PATH)) return empty;
     const raw = JSON.parse(fs.readFileSync(MANIFEST_PATH, 'utf8'));
     if (!raw || typeof raw !== 'object' || !raw.items || typeof raw.items !== 'object') {
       warn('existing manifest unparsable — regenerating from scratch');
-      return { version: 1, generatedAt: null, tools: null, items: {} };
+      return empty;
     }
-    return { version: 1, generatedAt: null, tools: null, ...raw, items: raw.items };
+    return raw;
   } catch (error) {
     warn(`existing manifest unreadable — regenerating: ${error.message}`);
-    return { version: 1, generatedAt: null, tools: null, items: {} };
+    return empty;
   }
 }
 
@@ -243,9 +223,16 @@ async function processFile(entry) {
   } catch (error) {
     throw new Error(`sharp metadata failed for ${entry.rel}: ${error.message}`);
   }
-  const intrinsic = meta.width ?? 0;
-  if (!Number.isInteger(intrinsic) || intrinsic <= 0) {
-    throw new Error(`sharp metadata has no width for ${entry.rel}`);
+  // Normalize EXIF before any encoder or shrink-on-load can see the original
+  // orientation; JPEG, WebP and AVIF therefore use identical pixel geometry.
+  let input = sharp(entry.abs);
+  if (meta.orientation > 1) {
+    const { data, info } = await input.autoOrient().raw().toBuffer({ resolveWithObject: true });
+    input = sharp(data, { raw: { width: info.width, height: info.height, channels: info.channels } });
+  }
+  const { width: intrinsic, height } = meta.autoOrient;
+  if (!intrinsic || !height) {
+    throw new Error(`sharp metadata has no dimensions for ${entry.rel}`);
   }
   // No upscaling for width variants; the fallback is always emitted (capped).
   const widths = CANDIDATE_WIDTHS.filter((w) => w <= intrinsic);
@@ -260,7 +247,7 @@ async function processFile(entry) {
   const fallbackName = file;
   const fallbackWidth = Math.min(intrinsic, FALLBACK_MAX_WIDTH);
   try {
-    await encodeFallback(sharp(entry.abs).resize({ width: fallbackWidth, withoutEnlargement: true }), ext).toFile(
+    await encodeFallback(input.clone().resize({ width: fallbackWidth, withoutEnlargement: true }), ext).toFile(
       path.join(outDir, fallbackName)
     );
   } catch (error) {
@@ -272,7 +259,7 @@ async function processFile(entry) {
     const avifName = `${base}-${width}.avif`;
     const webpName = `${base}-${width}.webp`;
     // Hero/satellite params verbatim; fresh pipeline per width (mirrors optimize_images.js).
-    const pipeline = () => sharp(entry.abs).resize({ width, withoutEnlargement: true });
+    const pipeline = () => input.clone().resize({ width, withoutEnlargement: true });
     try {
       await Promise.all([
         pipeline()
@@ -288,72 +275,74 @@ async function processFile(entry) {
     outputs.push(dir ? `${dir}/${avifName}` : avifName, dir ? `${dir}/${webpName}` : webpName);
   }
   outputs.sort();
-  return { widths, fallback: entry.rel, outputs };
+  return { width: intrinsic, height, widths, fallback: entry.rel, outputs };
+}
+
+function pruneOutputs(dir, expected) {
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const abs = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      pruneOutputs(abs, expected);
+      if (fs.readdirSync(abs).length === 0) fs.rmdirSync(abs);
+    } else if (!expected.has(path.relative(OUTPUT_DIR, abs).split(path.sep).join('/'))) {
+      fs.rmSync(abs);
+    }
+  }
 }
 
 async function main() {
-  const entries = discoverFiles();
-  checkReferencedSources(entries);
+  const allEntries = discoverFiles();
+  const published = await collectPublishedImages(allEntries);
   if (summary.failed > 0) {
     process.exitCode = 1;
     return;
   }
+  const entries = publishedOnly ? allEntries.filter(({ rel }) => published.has(rel)) : allEntries;
   fs.mkdirSync(OUTPUT_DIR, { recursive: true });
-  const manifest = readManifest();
-  const seen = new Set();
+  const previous = readManifest();
+  const versionChanged = previous.version !== MANIFEST_VERSION;
+  const items = prune || versionChanged ? {} : { ...previous.items };
 
   for (const entry of entries) {
-    seen.add(entry.rel);
-    const prev = manifest.items[entry.rel];
-    if (prev && prev.mtimeMs === entry.mtimeMs && prev.size === entry.size && Array.isArray(prev.widths)) {
+    const prev = previous.items[entry.rel];
+    if (!versionChanged && prev && prev.mtimeMs === entry.mtimeMs && prev.size === entry.size &&
+        prev.width > 0 && prev.height > 0 && Array.isArray(prev.outputs)) {
       // Skip-unchanged: verify every recorded output still exists (clean-clone
       // safety — gitignored outputs may be missing while the manifest survived).
       const missing = [entry.rel, ...(prev.outputs ?? [])].some((name) => !fs.existsSync(path.join(OUTPUT_DIR, ...name.split('/'))));
       if (!missing) {
+        items[entry.rel] = prev;
         summary.skipped += 1;
         continue;
       }
     }
     try {
-      const { widths, fallback, outputs } = await processFile(entry);
+      const generated = await processFile(entry);
       const isNew = !prev;
-      manifest.items[entry.rel] = { mtimeMs: entry.mtimeMs, size: entry.size, widths, fallback, outputs };
+      items[entry.rel] = { mtimeMs: entry.mtimeMs, size: entry.size, ...generated };
       if (isNew) summary.added += 1;
       else summary.updated += 1;
-      console.log(`[images:articles] ${isNew ? 'added' : 'updated'} ${entry.rel} widths=[${widths.join(',')}] fallback=${fallback}`);
+      console.log(`[images:articles] ${isNew ? 'added' : 'updated'} ${entry.rel} widths=[${generated.widths.join(',')}] fallback=${generated.fallback}`);
     } catch (error) {
       summary.failed += 1;
       console.error(`[images:articles] ERROR ${error.message}`);
     }
   }
 
-  if (PRUNE) {
-    for (const rel of Object.keys(manifest.items)) {
-      if (seen.has(rel)) continue;
-      const item = manifest.items[rel];
-      for (const name of item.outputs ?? []) {
-        try {
-          fs.rmSync(path.join(OUTPUT_DIR, ...name.split('/')), { force: true });
-        } catch (error) {
-          warn(`prune unlink failed ${name}: ${error.message}`);
-        }
-      }
-      // Best-effort: drop the now-empty source-mirrored directory.
-      const slash = rel.lastIndexOf('/');
-      if (slash > 0) {
-        try {
-          const dirAbs = path.join(OUTPUT_DIR, ...rel.slice(0, slash).split('/'));
-          if (fs.existsSync(dirAbs) && fs.readdirSync(dirAbs).length === 0) fs.rmdirSync(dirAbs);
-        } catch {}
-      }
-      delete manifest.items[rel];
-      console.log(`[images:articles] pruned orphan ${rel}`);
-    }
+  if (summary.failed > 0) {
+    process.exitCode = 1;
+    return;
   }
 
-  manifest.version = 1;
-  manifest.generatedAt = new Date().toISOString();
-  manifest.tools = { sharp: sharpVersion(), node: process.version };
+  if (prune || versionChanged) {
+    pruneOutputs(OUTPUT_DIR, new Set(Object.values(items).flatMap((item) => item.outputs)));
+  }
+  const manifest = {
+    version: MANIFEST_VERSION,
+    generatedAt: new Date().toISOString(),
+    tools: { sharp: sharpVersion(), node: process.version },
+    items
+  };
   const tmp = `${MANIFEST_PATH}.tmp-${process.pid}`;
   try {
     fs.writeFileSync(tmp, `${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
@@ -369,7 +358,6 @@ async function main() {
   console.log(
     `[images:articles] done added=${summary.added} updated=${summary.updated} skipped=${summary.skipped} failed=${summary.failed} warnings=${warnings.length}`
   );
-  if (summary.failed > 0) process.exit(1);
 }
 
 const invokedAsScript =

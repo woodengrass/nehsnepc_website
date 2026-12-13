@@ -12,7 +12,7 @@
     "lint": "eslint . --max-warnings 0",
     "check": "pnpm lint && NEXT_PUBLIC_WEB3FORMS_ACCESS_KEY= pnpm build && CONTACT_UNCONFIGURED=1 pnpm test:contact:production && pnpm test:content && pnpm test:admin && pnpm test:contact && pnpm test:preview",
     "build": "pnpm build:prepare && next build",
-    "build:prepare": "pnpm content:validate && pnpm images:articles",
+    "build:prepare": "pnpm content:validate && pnpm images:articles --published-only",
     "content:validate": "tsx scripts/validate_articles.ts",
     "start": "next start",
     "images:build": "node scripts/optimize_images.js && node scripts/optimize_article_images.js",
@@ -46,6 +46,7 @@
     "rehype-slug": "^6.0.0",
     "remark-gfm": "^4.0.1",
     "three": "^0.187.0",
+    "yaml": "2.9.1",
     "zod": "^4.6.7"
   },
   "devDependencies": {

@@ -10,6 +10,8 @@ The optional poster is a separate decorative overlay, not the viewer-native post
 
 Repository MDX is trusted: the component accepts arbitrary model URLs without sanitization. Same-origin `/models/opt/` references are the convention. External origins introduce CORS, tracking, reliability, and CSP concerns.
 
+Published articles validate model references at build time. The editor's primitive viewer settings round-trip as data in both article renderers; executable MDX expressions remain filtered.
+
 ## History
 
 The optimizer registers Draco dependencies and marks `KHRDracoMeshCompression` required but does not call the `draco()` transform. Registration plus the required flag is not evidence of compression. Validate generated files before claiming Draco compression, and add the explicit transform if compression is required. The script also reports but does not enforce size, triangle, or texture budgets, including the stated 2 MB goal. It overwrites same-name outputs but never prunes stale ones, and `npm run build` never invokes it.
