@@ -6,11 +6,12 @@
 // Deliberate gaps: no JSON-LD/SEO, no adjacent-article nav, and
 // frontmatter problems render as visible warnings instead of failing.
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ComponentProps } from 'react';
 
 import Callout from '@/components/mdx/Callout';
 import MDXLink from '@/components/mdx/MDXLink';
 import Model3D from '@/components/mdx/Model3D';
+import { getCategory } from '@/lib/article-settings';
 import { formatDate } from '@/lib/format';
 import { compilePreviewBody } from '@/lib/preview/pipeline';
 import { fetchCommittedImageOriginal } from '@/lib/preview/github';
@@ -45,37 +46,20 @@ function MissingImage({ src, label, isCover }: { src: string; label: string; isC
   );
 }
 
-function PreviewPicture({ set, alt, width, height }: { set: PreviewImageSet; alt: string; width?: number; height?: number }) {
+function PreviewPicture({ set, alt, width, height, title }: { set: PreviewImageSet; alt: string; width?: number; height?: number; title?: string }) {
+  // eslint-disable-next-line @next/next/no-img-element -- Uses the generator's fallback and responsive variants.
+  const image = <img src={set.fallbackSrc} alt={alt} title={title} width={set.width ?? width} height={set.height ?? height} className="h-auto max-w-full" loading="lazy" decoding="async" />;
+  if (!set.widths.length) return image;
   return (
     <picture className="contents">
-      <source type="image/avif" srcSet={set.avifSrcSet} />
-      <source type="image/webp" srcSet={set.webpSrcSet} />
-      <img src={set.fallbackSrc} alt={alt} width={width} height={height} loading="lazy" decoding="async" />
+      <source type="image/avif" srcSet={set.avifSrcSet} sizes="(max-width: 767px) 100vw, 760px" />
+      <source type="image/webp" srcSet={set.webpSrcSet} sizes="(max-width: 767px) 100vw, 760px" />
+      {image}
     </picture>
   );
 }
 
-/**
- * Render a committed original from the preview branch when the deployed
- * derivatives are missing or their match to the branch can't be proven.
- */
-function PreviewOriginalImage({
-  rel,
-  branch,
-  src,
-  alt,
-  width,
-  height,
-  isCover
-}: {
-  rel: string;
-  branch: string;
-  src: string;
-  alt: string;
-  width?: number;
-  height?: number;
-  isCover?: boolean;
-}) {
+function usePreviewOriginal(rel: string | null, branch: string) {
   const [objectUrl, setObjectUrl] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
@@ -84,6 +68,7 @@ function PreviewOriginalImage({
     // eslint-disable-next-line react-hooks/set-state-in-effect -- Clear the old image as its URL is revoked and its replacement starts loading.
     setObjectUrl(null);
     setFailed(false);
+    if (rel === null) return;
     fetchCommittedImageOriginal(rel, branch).then(
       (result) => {
         if (cancelled) {
@@ -102,6 +87,33 @@ function PreviewOriginalImage({
       if (url) URL.revokeObjectURL(url);
     };
   }, [rel, branch]);
+  return { objectUrl, failed };
+}
+
+/**
+ * Render a committed original from the preview branch when the deployed
+ * derivatives are missing or their match to the branch can't be proven.
+ */
+function PreviewOriginalImage({
+  rel,
+  branch,
+  src,
+  alt,
+  width,
+  height,
+  title,
+  isCover
+}: {
+  rel: string;
+  branch: string;
+  src: string;
+  alt: string;
+  width?: number;
+  height?: number;
+  title?: string;
+  isCover?: boolean;
+}) {
+  const { objectUrl, failed } = usePreviewOriginal(rel, branch);
   if (failed) return <MissingImage src={src} label={alt} isCover={isCover} />;
   if (!objectUrl) {
     return (
@@ -117,7 +129,7 @@ function PreviewOriginalImage({
   return (
     <span className="block">
       {/* eslint-disable-next-line @next/next/no-img-element -- The browser-owned blob URL is unavailable to the server image optimizer. */}
-      <img src={objectUrl} alt={alt} width={width} height={height} loading="lazy" decoding="async" />
+      <img src={objectUrl} alt={alt} title={title} width={width} height={height} className="h-auto max-w-full" loading="lazy" decoding="async" />
       <span
         data-preview-original-badge={src}
         className="mt-2 block border-l-4 border-[var(--color-red)] pl-3 text-[0.78rem] leading-[1.9] text-[var(--color-muted)]"
@@ -130,25 +142,30 @@ function PreviewOriginalImage({
   );
 }
 
-function PreviewFigure({
-  src,
-  alt,
-  caption,
-  width,
-  height,
-  manifest,
-  branch
-}: {
+type PreviewImageProps = {
   src: string;
-  alt: string;
-  caption?: string;
+  alt?: string;
   width?: number;
   height?: number;
+  title?: string;
   manifest: PreviewManifest | null;
   branch: string;
-}) {
+};
+
+function PreviewArticleImage({ src, alt = '', width, height, title, manifest, branch }: PreviewImageProps) {
   const resolved = previewImageSet(src, manifest);
-  const sourceRel = resolved && 'missing' in resolved ? previewSourceRel(src) : null;
+  if (resolved && 'missing' in resolved) {
+    const sourceRel = previewSourceRel(src);
+    return sourceRel
+      ? <PreviewOriginalImage rel={sourceRel} branch={branch} src={src} alt={alt} width={width} height={height} title={title} />
+      : <MissingImage src={src} label={alt} />;
+  }
+  if (resolved) return <PreviewPicture set={resolved.set} alt={alt} width={width} height={height} title={title} />;
+  // eslint-disable-next-line @next/next/no-img-element -- The preview uses direct URLs when no generated manifest is available.
+  return <img src={src} alt={alt} title={title} width={width} height={height} className="h-auto max-w-full" loading="lazy" decoding="async" />;
+}
+
+function PreviewFigure({ caption, ...image }: PreviewImageProps & { caption?: string }) {
   return (
     <figure
       className={`
@@ -163,18 +180,7 @@ function PreviewFigure({
       [&>figcaption]:text-[var(--color-muted)]
     `}
     >
-      {resolved && 'missing' in resolved ? (
-        sourceRel ? (
-          <PreviewOriginalImage rel={sourceRel} branch={branch} src={src} alt={alt} width={width} height={height} />
-        ) : (
-          <MissingImage src={src} label={alt} />
-        )
-      ) : resolved ? (
-        <PreviewPicture set={resolved.set} alt={alt} width={width} height={height} />
-      ) : (
-        // eslint-disable-next-line @next/next/no-img-element -- Preview accepts existing unmanaged image paths and optional dimensions.
-        <img src={src} alt={alt} width={width} height={height} loading="lazy" decoding="async" />
-      )}
+      <PreviewArticleImage {...image} />
       {caption ? <figcaption>{caption}</figcaption> : null}
     </figure>
   );
@@ -189,6 +195,16 @@ function PreviewCover({ src, alt, branch }: { src: string; alt: string; branch: 
   }
   // eslint-disable-next-line @next/next/no-img-element -- Preserve unmanaged cover paths and their intrinsic dimensions.
   return <img src={src} alt={alt} loading="eager" decoding="async" />;
+}
+
+function PreviewModel({ branch, manifest, poster, ...props }: ComponentProps<typeof Model3D> & {
+  branch: string;
+  manifest: PreviewManifest | null;
+}) {
+  const resolved = poster ? previewImageSet(poster, manifest) : null;
+  const missingRel = resolved && 'missing' in resolved && poster ? previewSourceRel(poster) : null;
+  const { objectUrl } = usePreviewOriginal(missingRel, branch);
+  return <Model3D {...props} poster={missingRel ? objectUrl ?? undefined : poster} />;
 }
 
 export default function PreviewRenderer({ slug, branch, parsed }: PreviewRendererProps) {
@@ -300,7 +316,7 @@ export default function PreviewRenderer({ slug, branch, parsed }: PreviewRendere
             text-[var(--color-muted)]
           `}
           >
-            {data.category}
+            {getCategory(data.category)?.label ?? data.category}
             {data.draft ? ' / DRAFT' : ''}
             {' / PREVIEW'}
           </span>
@@ -483,11 +499,13 @@ export default function PreviewRenderer({ slug, branch, parsed }: PreviewRendere
           <Content
             components={{
               a: MDXLink,
+              img: (props: Omit<PreviewImageProps, 'manifest' | 'branch'>) =>
+                <PreviewArticleImage {...props} manifest={manifest} branch={branch} />,
               // Client-safe Figure twin: same classes, manifest via fetch.
               // eslint-disable-next-line @typescript-eslint/no-explicit-any
               Figure: (props: any) => <PreviewFigure {...props} manifest={manifest} branch={branch} />,
               Callout,
-              Model3D
+              Model3D: (props: ComponentProps<typeof Model3D>) => <PreviewModel {...props} manifest={manifest} branch={branch} />
             }}
           />
         ) : (

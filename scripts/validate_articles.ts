@@ -1,357 +1,202 @@
-/**
- * Build-time article validator (fail-fast).
- *
- * Runtime `lib/content.ts` keeps warn-skip as defense-in-depth; this script
- * FAILS instead so invalid content never reaches `next build`.
- *
- * Groups:
- *  (1) enumerate content/articles/*.md|mdx — 0 files / dup slugs / bad slug
- *  (2) gray-matter + strict schema (slug:line: rule messages)
- *  (3) filesystem existence + managed-path enforcement (no legacy exception)
- *  (4) body scan (Figure / Model3D / <img> / unknown components / MDX compile)
- *  (5) cross-surface parity (getAllArticles / sitemap / RSS / formatDate)
- *  (6) summary + exit 1 on errors
- *
- * An article cover or Figure src is accepted iff it lives under
- * `/images/generated/articles/<slug>/…` with an image extension, backed by
- * a versioned source under the mirrored
- * `assets/articles/<slug>/…` path (source existence IS required — sources are
- * tracked; generated-derivative existence is never required before
- * generation, since `prebuild` validates before generating). Any other
- * `/images/*` or `/models/*` path fails. `Model3D` src stays
- * `/models/opt/*.glb` (must exist); `Model3D` poster stays a text path under
- * `/images/generated/` (committed families, must exist unless it points at a
- * managed `/images/generated/articles/` derivative).
- */
-
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { GET as rss } from '../app/rss.xml/route.js';
+import sitemap from '../app/sitemap.js';
 import { parseArticleFrontmatter } from '../lib/article-frontmatter.js';
+import { inspectArticleBody } from '../lib/article-mdx-options.js';
 import {
-  ARTICLE_GENERATED_PREFIX,
-  ARTICLE_SOURCE_ROOT,
-  COVER_PREFIXES,
-  MIN_ALT_LENGTH,
-  MODEL_PREFIX,
-  findFigureUsages,
-  findModel3DUsages,
-  frontmatterStrictSchema,
-  isAllowedCoverPath,
-  isAllowedModelPath,
-  isUrlSafeSlug,
-  publicFileExists
+  ARTICLE_GENERATED_PREFIX, ARTICLE_SOURCE_ROOT, MAX_ARTICLE_IMAGE_BYTES, MIN_ALT_LENGTH
+} from '../lib/article-settings.js';
+import {
+  MODEL_PREFIX, frontmatterStrictSchema, isAllowedCoverPath, isAllowedModelPath, isUrlSafeSlug
 } from '../lib/content-contract.js';
 import { getAllArticles } from '../lib/content.js';
 import { formatDate } from '../lib/format.js';
 
-const here = path.dirname(fileURLToPath(import.meta.url));
-const ROOT = path.resolve(here, '..');
-const ARTICLES_DIR = path.join(ROOT, 'content', 'articles');
-
+const root = fileURLToPath(new URL('../', import.meta.url));
+const articlesDir = path.join(root, 'content/articles');
+const sourceRoot = path.join(root, ARTICLE_SOURCE_ROOT);
 const errors: string[] = [];
-
-function fail(message: string): void {
-  errors.push(message);
-}
+const blockProps: Record<string, Record<string, 'string' | 'number' | 'boolean' | 'dimension'>> = {
+  Figure: { src: 'string', alt: 'string', caption: 'string', width: 'dimension', height: 'dimension' },
+  Callout: { type: 'string', title: 'string' },
+  Model3D: {
+    src: 'string', alt: 'string', poster: 'string', caption: 'string', aspect: 'string',
+    autoRotate: 'boolean', exposure: 'number', interactionPrompt: 'string'
+  }
+};
 
 function frontmatterLine(raw: string, key: string): number {
   const lines = raw.split('\n');
-  let inFrontmatter = false;
-  let fenceCount = 0;
-  for (let i = 0; i < lines.length; i++) {
-    if (lines[i].trim() === '---') {
-      fenceCount += 1;
-      if (fenceCount === 1) {
-        inFrontmatter = true;
-        continue;
-      }
-      break;
-    }
-    if (inFrontmatter) {
-      const m = lines[i].match(/^([A-Za-z0-9_]+)\s*:/);
-      if (m && m[1] === key) return i + 1;
-    }
+  for (let i = 1; i < lines.length && lines[i].trim() !== '---'; i++) {
+    if (lines[i].match(/^([A-Za-z0-9_-]+)\s*:/)?.[1] === key) return i + 1;
   }
   return 1;
 }
 
-function parseNumericAttr(raw: string | null): number | null {
-  if (raw === null) return null;
-  const inner = raw.startsWith('{') ? raw.slice(1, -1).trim().replace(/^["']|["']$/g, '') : raw.replace(/^["']|["']$/g, '');
-  if (!/^\d+$/.test(inner)) return null;
-  const n = Number(inner);
-  return Number.isSafeInteger(n) && n > 0 ? n : null;
+function publicFileExists(value: string): boolean {
+  return fs.existsSync(path.join(root, 'public', value.split(/[?#]/, 1)[0]));
 }
 
-async function main(): Promise<void> {
-  // ---- (1) enumerate -------------------------------------------------------
-  if (!fs.existsSync(ARTICLES_DIR)) {
-    fail(`articles: missing directory ${path.relative(ROOT, ARTICLES_DIR)}`);
+function managedImageError(src: string | undefined): string | undefined {
+  if (!src || !isAllowedCoverPath(src)) {
+    return `${JSON.stringify(src)} must use a managed ${ARTICLE_GENERATED_PREFIX} path with an image extension`;
   }
-  const files = fs.existsSync(ARTICLES_DIR)
-    ? fs.readdirSync(ARTICLES_DIR).filter((name) => /\.mdx?$/.test(name)).sort()
-    : [];
-  if (files.length === 0) {
-    fail('articles: 0 files under content/articles/*.{md,mdx}');
-  }
-
-  const slugToFiles = new Map<string, string[]>();
-  for (const file of files) {
-    const slug = file.replace(/\.mdx?$/, '');
-    const list = slugToFiles.get(slug) ?? [];
-    list.push(file);
-    slugToFiles.set(slug, list);
-    if (!isUrlSafeSlug(slug)) {
-      fail(`${slug}:1: slug ${JSON.stringify(slug)} must be URL-safe (lowercase alphanumerics with - or _)`);
-    }
-  }
-  for (const [slug, list] of slugToFiles) {
-    if (list.length > 1) {
-      fail(`${slug}:1: duplicate slug across extensions: ${list.join(', ')} (basenames must be unique across .md/.mdx)`);
-    }
-  }
-
-  // ---- per-file checks -----------------------------------------------------
-  let mdxCompile: ((source: string, options?: unknown) => Promise<unknown>) | null = null;
+  const rel = src.slice(ARTICLE_GENERATED_PREFIX.length).split(/[?#]/, 1)[0];
+  if (rel.includes('..') || rel.includes('\\')) return `unsafe image path: ${src}`;
+  const file = path.join(sourceRoot, rel);
   try {
-    const mdx = (await import('@mdx-js/mdx')) as unknown as {
-      compile: (source: string, options?: unknown) => Promise<unknown>;
-    };
-    mdxCompile = mdx.compile;
+    const stats = fs.statSync(file);
+    if (fs.realpathSync(file) !== file || !stats.isFile()) return `not a regular versioned image: ${rel}`;
+    if (stats.size === 0) return `empty source: ${rel}`;
+    if (stats.size > MAX_ARTICLE_IMAGE_BYTES) return `source exceeds ${MAX_ARTICLE_IMAGE_BYTES / 1024 ** 2} MiB: ${rel}`;
   } catch {
-    fail('mdx: unable to import @mdx-js/mdx for compilation check');
+    return `versioned source missing: ${ARTICLE_SOURCE_ROOT}/${rel}`;
   }
+}
 
-  const nonDraftSlugs: string[] = [];
-  const mediaRefs: { slug: string; kind: string; value: string }[] = [];
-  const parsedFrontmatter: { slug: string; data: ReturnType<typeof parseArticleFrontmatter>['data'] }[] = [];
-
-  for (const file of files) {
-    const slug = file.replace(/\.mdx?$/, '');
-    const abs = path.join(ARTICLES_DIR, file);
-    const raw = fs.readFileSync(abs, 'utf8');
-    let frontmatterFile: ReturnType<typeof parseArticleFrontmatter>;
-    try {
-      frontmatterFile = parseArticleFrontmatter(raw);
-    } catch (error) {
-      fail(`${slug}:1: frontmatter: ${error instanceof Error ? error.message : String(error)}`);
-      continue;
-    }
-    const { data, content: body } = frontmatterFile;
-    parsedFrontmatter.push({ slug, data });
-
-    // ---- (2) strict schema -------------------------------------------------
-    const parsed = frontmatterStrictSchema.safeParse(data);
-    if (!parsed.success) {
-      for (const issue of parsed.error.issues) {
-        const key = String(issue.path[0] ?? 'frontmatter');
-        const line = frontmatterLine(raw, key);
-        const rule = issue.path.length > 0 ? issue.path.join('.') : 'frontmatter';
-        fail(`${slug}:${line}: ${rule}: ${issue.message}`);
-      }
-      continue;
-    }
-    const frontmatter = parsed.data;
-    if (!frontmatter.draft) nonDraftSlugs.push(slug);
-
-    // ---- (3) media existence ----------------------------------------------
-    // Managed article image: the public path mirrors the versioned source 1:1
-    // (/images/generated/articles/<rel> <-> assets/articles/<rel>). Sources
-    // are tracked, so their existence IS required; generated-derivative
-    // existence is never required before generation.
-    const managedSourceExists = (publicPath: string): boolean => {
-      const rel = publicPath.slice(ARTICLE_GENERATED_PREFIX.length).split('?')[0].split('#')[0];
-      if (rel.length === 0 || rel.includes('..')) return false;
-      try {
-        return fs.statSync(path.join(ROOT, ARTICLE_SOURCE_ROOT, rel)).isFile();
-      } catch {
-        return false;
-      }
-    };
-
-    const checkManagedImage = (value: string | undefined, label: string, lineKey: string) => {
-      if (value === undefined) return;
-      const p = value.trim();
-      const line = frontmatterLine(raw, lineKey);
-      mediaRefs.push({ slug, kind: label, value: p });
-      if (!isAllowedCoverPath(p)) {
-        fail(`${slug}:${line}: ${label} ${p} must use a managed ${ARTICLE_GENERATED_PREFIX} path with an image extension`);
-        return;
-      }
-      if (!managedSourceExists(p)) {
-        fail(`${slug}:${line}: ${label} versioned source missing: ${ARTICLE_SOURCE_ROOT}/${p.slice(ARTICLE_GENERATED_PREFIX.length)} (editor upload not saved?)`);
-      }
-    };
-
-    if (frontmatter.cover !== undefined) {
-      if (!isAllowedCoverPath(frontmatter.cover.trim())) {
-        fail(`${slug}:${frontmatterLine(raw, 'cover')}: cover: path must start with ${COVER_PREFIXES.join(' or ')} with an image extension`);
-      }
-      checkManagedImage(frontmatter.cover, 'cover', 'cover');
-    }
-
-    // ---- (4) body scan ------------------------------------------------------
-    const figures = findFigureUsages(body);
-    figures.forEach((fig, index) => {
-      const label = `Figure:${index}`;
-      if (!fig.src || fig.src.trim().length === 0) {
-        fail(`${slug}:1: ${label}: src is required`);
-      } else {
-        const src = fig.src.trim();
-        if (!isAllowedCoverPath(src)) {
-          fail(`${slug}:1: ${label}: src ${JSON.stringify(fig.src)} must be a managed ${ARTICLE_GENERATED_PREFIX} image path`);
-        } else {
-          mediaRefs.push({ slug, kind: label, value: src });
-          if (!managedSourceExists(src)) {
-            fail(`${slug}:1: ${label}: versioned source missing: ${ARTICLE_SOURCE_ROOT}/${src.slice(ARTICLE_GENERATED_PREFIX.length)}`);
-          }
-        }
-      }
-      if (fig.alt === null || fig.alt.trim().length < MIN_ALT_LENGTH) {
-        fail(`${slug}:1: ${label}: alt must be meaningful text (at least ${MIN_ALT_LENGTH} chars)`);
-      }
-      const width = parseNumericAttr(fig.width);
-      const height = parseNumericAttr(fig.height);
-      if (width === null || height === null) {
-        fail(`${slug}:1: ${label}: width/height must both be present positive integers (e.g. width={800} height={600})`);
-      }
-    });
-
-    const models = findModel3DUsages(body);
-    models.forEach((model, index) => {
-      const label = `Model3D:${index}`;
-      if (!model.src || model.src.trim().length === 0) {
-        fail(`${slug}:1: ${label}: src is required`);
-      } else {
-        const src = model.src.trim();
-        if (!isAllowedModelPath(src)) {
-          fail(`${slug}:1: ${label}: src ${JSON.stringify(model.src)} must be a .glb under ${MODEL_PREFIX}`);
-        } else {
-          mediaRefs.push({ slug, kind: label, value: src });
-          if (!publicFileExists(src, ROOT)) {
-            fail(`${slug}:1: ${label}: file missing: ${src}`);
-          }
-        }
-      }
-      if (model.alt === null || model.alt.trim().length < MIN_ALT_LENGTH) {
-        fail(`${slug}:1: ${label}: alt must be meaningful text (at least ${MIN_ALT_LENGTH} chars)`);
-      }
-      if (model.poster !== null && model.poster !== undefined) {
-        const poster = model.poster.trim();
-        mediaRefs.push({ slug, kind: `${label}:poster`, value: poster });
-        if (poster.length === 0) {
-          fail(`${slug}:1: ${label}: poster must be non-empty when present`);
-        } else if (!poster.startsWith('/images/generated/')) {
-          fail(`${slug}:1: ${label}: poster ${poster} must stay a text path under /images/generated/`);
-        } else if (!poster.startsWith(ARTICLE_GENERATED_PREFIX) && !publicFileExists(poster, ROOT)) {
-          // Committed families must exist; managed derivatives may not exist
-          // yet (prebuild validates before generating).
-          fail(`${slug}:1: ${label}: poster file missing: ${poster}`);
-        }
-      }
-    });
-
-    // External <img> without allowlist.
-    const imgRe = /<img\b[^>]*>/g;
-    let imgMatch: RegExpExecArray | null;
-    while ((imgMatch = imgRe.exec(body)) !== null) {
-      const tag = imgMatch[0];
-      const srcMatch = tag.match(/\bsrc\s*=\s*(?:"([^"]*)"|'([^']*)'|\{[^}]*\})/);
-      const src = srcMatch ? (srcMatch[1] ?? srcMatch[2] ?? '{expr}') : '';
-      if (/^https?:\/\//i.test(src) || src.startsWith('//')) {
-        fail(`${slug}:1: img: external <img> src ${JSON.stringify(src)} has no allowlist entry`);
-      }
-    }
-
-    // Unknown components beyond Figure / Callout / Model3D (+ lowercase/a).
-    const componentRe = /<([A-Za-z][A-Za-z0-9]*)\b[^>]*\/?>/g;
-    let compMatch: RegExpExecArray | null;
-    const allowedComponents = new Set(['Figure', 'Callout', 'Model3D', 'a', 'img']);
-    while ((compMatch = componentRe.exec(body)) !== null) {
-      const name = compMatch[1];
-      if (/^[a-z]/.test(name)) continue; // markdown/html lowercase elements
-      if (!allowedComponents.has(name)) {
-        fail(`${slug}:1: component: unknown MDX component <${name}> (allowed: Figure, Callout, Model3D, a)`);
-      }
-    }
-
-    // MDX compilation.
-    if (mdxCompile) {
-      try {
-        await mdxCompile(body, { development: false });
-      } catch (error) {
-        fail(`${slug}:1: mdx: compilation failed: ${error instanceof Error ? error.message : String(error)}`);
-      }
-    }
-  }
-
-  // ---- (5) cross-surface parity ---------------------------------------------
+async function validateArticle(file: string, slug: string): Promise<boolean> {
+  const raw = fs.readFileSync(path.join(articlesDir, file), 'utf8');
+  const fail = (line: number, message: string) => errors.push(`${slug}:${line}: ${message}`);
+  let article: ReturnType<typeof parseArticleFrontmatter>;
   try {
-    const runtime = getAllArticles(false);
-    if (runtime.length !== nonDraftSlugs.length) {
-      fail(`parity: non-draft count mismatch (validator=${nonDraftSlugs.length} runtime getAllArticles(false)=${runtime.length})`);
+    article = parseArticleFrontmatter(raw);
+  } catch (error) {
+    fail(1, `frontmatter: ${error instanceof Error ? error.message : String(error)}`);
+    return false;
+  }
+  const frontmatter = frontmatterStrictSchema.safeParse(article.data);
+  if (!frontmatter.success) {
+    for (const issue of frontmatter.error.issues) {
+      if (issue.code === 'unrecognized_keys') {
+        for (const key of issue.keys) {
+          fail(frontmatterLine(raw, key), key === 'license'
+            ? 'license: articles use the site-wide CC BY-SA 4.0 license'
+            : `frontmatter: unknown key ${JSON.stringify(key)}`);
+        }
+      } else {
+        fail(frontmatterLine(raw, String(issue.path[0])), `${issue.path.join('.') || 'frontmatter'}: ${issue.message}`);
+      }
     }
-    const runtimeSlugs = new Set(runtime.map((article) => article.slug));
-    for (const slug of nonDraftSlugs) {
-      if (!runtimeSlugs.has(slug)) {
-        fail(`parity: slug ${slug} passes validation but is missing from getAllArticles(false)`);
+    return false;
+  }
+  const { cover, draft, date, updated } = frontmatter.data;
+  if (cover !== undefined) {
+    const error = managedImageError(cover);
+    if (error) fail(frontmatterLine(raw, 'cover'), `cover: ${error}`);
+  }
+
+  try {
+    const { components, images } = await inspectArticleBody(article.content);
+    const bodyOffset = raw.split('\n').length - article.content.split('\n').length;
+    for (const { name, line, props, spread } of components) {
+      const componentLine = line + bodyOffset;
+      if (/^[a-z][\w-]*$/.test(name)) continue;
+      if (!Object.hasOwn(blockProps, name)) {
+        fail(componentLine, `unknown MDX component <${name}> (allowed: Figure, Callout, Model3D)`);
+        continue;
+      }
+      if (spread) fail(componentLine, `${name}: spread props are not supported`);
+      for (const [key, value] of props) {
+        const expected = Object.hasOwn(blockProps[name], key) ? blockProps[name][key] : undefined;
+        if (!expected) {
+          fail(componentLine, `${name}: unknown prop ${key}`);
+        } else if (expected === 'dimension') {
+          if (!/^[1-9]\d*$/.test(String(value)) || !Number.isSafeInteger(Number(value))) {
+            fail(componentLine, `${name}: legacy ${key} must be a positive integer when present`);
+          }
+        } else if (typeof value !== expected) {
+          fail(componentLine, `${name}: ${key} must be a literal ${expected}`);
+        }
+      }
+      if (name === 'Callout' && props.has('type') && !['note', 'tip', 'warning'].includes(String(props.get('type')))) {
+        fail(componentLine, 'Callout: type must be note, tip, or warning');
+      }
+      if (name === 'Model3D') {
+        const src = props.get('src');
+        if (typeof src !== 'string' || !isAllowedModelPath(src) || !publicFileExists(src)) {
+          fail(componentLine, `Model3D: src must name an existing GLB under ${MODEL_PREFIX}`);
+        }
+        const alt = props.get('alt');
+        if (typeof alt !== 'string' || alt.trim().length < MIN_ALT_LENGTH) {
+          fail(componentLine, `Model3D: alt must be meaningful text (at least ${MIN_ALT_LENGTH} chars)`);
+        }
+      }
+    }
+
+    for (const { src, alt, line, kind } of images) {
+      const imageLine = line + bodyOffset;
+      if (kind === 'img' && !src?.startsWith(ARTICLE_GENERATED_PREFIX)) {
+        if (src && /^(https?:)?\/\//i.test(src)) fail(imageLine, `img: external src ${JSON.stringify(src)} has no allowlist entry`);
+        continue;
+      }
+      if (kind === 'Model3D poster' && !src?.startsWith(ARTICLE_GENERATED_PREFIX)) {
+        if (!src?.startsWith('/images/generated/') || !publicFileExists(src)) {
+          fail(imageLine, 'Model3D: poster must name an existing image under /images/generated/');
+        }
+        continue;
+      }
+      const error = managedImageError(src);
+      if (error) fail(imageLine, `${kind}: ${error}`);
+      if ((kind === 'Figure' || kind === 'Markdown image') && (alt?.trim().length ?? 0) < MIN_ALT_LENGTH) {
+        fail(imageLine, `${kind}: alt must be meaningful text (at least ${MIN_ALT_LENGTH} chars)`);
       }
     }
   } catch (error) {
-    fail(`parity: getAllArticles(false) threw: ${error instanceof Error ? error.message : String(error)}`);
+    fail(1, `mdx: compilation failed: ${error instanceof Error ? error.message : String(error)}`);
   }
-
-  // Sitemap / RSS source parity + per-slug pubDate + formatDate.
-  try {
-    const sitemapSrc = fs.readFileSync(path.join(ROOT, 'app', 'sitemap.ts'), 'utf8');
-    if (!sitemapSrc.includes('getAllArticles(false)')) {
-      fail('parity: app/sitemap.ts must call getAllArticles(false) so drafts never emit');
-    }
-    if (!sitemapSrc.includes('/tutorial/')) {
-      fail('parity: app/sitemap.ts must emit /tutorial/<slug> routes');
-    }
-  } catch {
-    fail('parity: unable to read app/sitemap.ts');
-  }
-  try {
-    const rssSrc = fs.readFileSync(path.join(ROOT, 'app', 'rss.xml', 'route.ts'), 'utf8');
-    if (!rssSrc.includes('getAllArticles(false)')) {
-      fail('parity: app/rss.xml/route.ts must call getAllArticles(false)');
-    }
-    if (!rssSrc.includes('pubDate')) {
-      fail('parity: app/rss.xml/route.ts must emit pubDate per item');
-    }
-  } catch {
-    fail('parity: unable to read app/rss.xml/route.ts');
-  }
-  for (const { slug, data } of parsedFrontmatter) {
-    if (data.draft === true) continue;
-    const dateValue = data.date instanceof Date ? data.date.toISOString().slice(0, 10) : String(data.date ?? '');
-    const pubDate = new Date(`${dateValue}T00:00:00Z`);
-    if (Number.isNaN(pubDate.getTime())) {
-      fail(`${slug}:1: rss: invalid pubDate from date ${JSON.stringify(dateValue)}`);
-    }
-    try {
-      formatDate(dateValue);
-      if (data.updated !== undefined) {
-        const updatedValue = data.updated instanceof Date ? data.updated.toISOString().slice(0, 10) : String(data.updated);
-        formatDate(updatedValue);
-      }
-    } catch (error) {
-      fail(`${slug}:1: formatDate threw: ${error instanceof Error ? error.message : String(error)}`);
-    }
-  }
-
-  // ---- (6) summary ------------------------------------------------------------
-  console.log(`[content:validate] files=${files.length} nonDraft=${nonDraftSlugs.length} errors=${errors.length} warnings=0`);
-  if (errors.length > 0) {
-    for (const message of errors) console.log(`[content:validate] ERROR ${message}`);
-    console.log(`[content:validate] FAILED with ${errors.length} error(s)`);
-    process.exit(1);
-  }
-  console.log('[content:validate] OK');
+  formatDate(date);
+  if (updated !== undefined) formatDate(updated);
+  return !draft;
 }
 
-await main();
+const files = fs.existsSync(articlesDir)
+  ? fs.readdirSync(articlesDir).filter((file) => /\.mdx?$/.test(file)).sort()
+  : [];
+if (files.length === 0) errors.push('articles: 0 files under content/articles/*.{md,mdx}');
+const slugs = new Set<string>();
+const published = new Set<string>();
+for (const file of files) {
+  const slug = file.replace(/\.mdx?$/, '');
+  if (!isUrlSafeSlug(slug)) errors.push(`${slug}:1: slug must be URL-safe (lowercase alphanumerics with - or _)`);
+  if (slugs.has(slug)) errors.push(`${slug}:1: duplicate slug across .md/.mdx`);
+  slugs.add(slug);
+  if (await validateArticle(file, slug)) published.add(slug);
+}
+
+if (errors.length === 0) {
+  const publicArticles = getAllArticles(false);
+  if (publicArticles.length !== published.size || publicArticles.some(({ slug }) => !published.has(slug))) {
+    errors.push('parity: published articles from validation and runtime differ');
+  }
+  const sitemapPaths = new Set(sitemap().map(({ url }) => new URL(url).pathname));
+  const publicBySlug = new Map(publicArticles.map((article) => [article.slug, article]));
+  const rssXml = await (await rss()).text();
+  const rssItems = new Map<string, string>();
+  for (const item of rssXml.matchAll(/<item>[\s\S]*?<\/item>/g)) {
+    const link = item[0].match(/<link>([^<]+)<\/link>/)?.[1];
+    if (link) rssItems.set(new URL(link).pathname, item[0]);
+  }
+  for (const slug of slugs) {
+    const route = `/tutorial/${slug}`;
+    const item = rssItems.get(route);
+    if (sitemapPaths.has(route) !== published.has(slug)) {
+      errors.push(`parity: ${route} sitemap visibility does not match draft state`);
+    }
+    const article = publicBySlug.get(slug);
+    if (item ? !article || !item.includes(`<pubDate>${new Date(`${article.date}T00:00:00Z`).toUTCString()}</pubDate>`) : article) {
+      errors.push(`parity: ${route} RSS item or pubDate does not match the published article`);
+    }
+  }
+}
+
+console.log(`[content:validate] files=${files.length} nonDraft=${published.size} errors=${errors.length} warnings=0`);
+if (errors.length > 0) {
+  for (const message of errors) console.log(`[content:validate] ERROR ${message}`);
+  console.log(`[content:validate] FAILED with ${errors.length} error(s)`);
+  process.exitCode = 1;
+} else {
+  console.log('[content:validate] OK');
+}

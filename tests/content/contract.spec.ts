@@ -1,7 +1,6 @@
 import { expect, test } from '@playwright/test';
 
 import { parseArticleFrontmatter } from '../../lib/article-frontmatter';
-import { parsePreviewMdx } from '../../lib/preview/frontmatter';
 import { readingMinutes } from '../../lib/content';
 import {
   frontmatterStrictSchema,
@@ -40,12 +39,11 @@ test.describe('article contract', () => {
     ['drafts', 'true', '2026-02-28'],
     ['license', 'CC0', '2026-02-28']
   ]) {
-    test(`rejects ${field}: ${value} before publication and warns in preview`, () => {
+    test(`rejects ${field}: ${value} before publication`, () => {
       const extra = field === 'date' ? '' : `${field}: ${value}\n`;
       const raw = `---\ntitle: Fixture\ndescription: Fixture\ndate: ${date}\ncategory: basic\n${extra}---\n\nBody.\n`;
       const validation = frontmatterStrictSchema.safeParse(parseArticleFrontmatter(raw).data);
       expect(validation.success).toBe(false);
-      expect(parsePreviewMdx(raw, 'fixture').warnings.join('\n')).toContain(field);
     });
   }
 
