@@ -4,6 +4,8 @@ import { fileURLToPath } from 'node:url';
 
 import sharp from 'sharp';
 
+import { UNSPLASH_CREDITS } from '../lib/unsplash-credits.js';
+
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const outputDirectory = path.join(projectRoot, 'public', 'images', 'generated');
 
@@ -37,19 +39,15 @@ const imageSets = [
     webpQuality: 76
   },
   ...[
-    '362A0319.jpg',
-    '362A0654.jpg',
-    '362A4647.jpg',
-    'DSC_1666.jpg',
-    'IMG_3103.jpg',
-    'andre-benz-PpsgIw3iWZ4-unsplash.jpg',
-    'blake-verdoorn-cssvEZacHvQ-unsplash.jpg',
-    'kazuend-2KXEb_8G5vo-unsplash.jpg',
-    'laura-smetsers-St08jKkPVHw-unsplash.jpg',
-    'wan-san-yip-tLK02oHjT8c-unsplash.jpg'
-  ].map((fileName, index) => ({
-    name: `about-satellite-${String(index + 1).padStart(2, '0')}`,
-    source: path.join(projectRoot, 'assets', 'satellites', fileName),
+    { id: 'about-satellite-01', source: '362A0319.jpg' },
+    { id: 'about-satellite-02', source: '362A0654.jpg' },
+    { id: 'about-satellite-03', source: '362A4647.jpg' },
+    { id: 'about-satellite-04', source: 'DSC_1666.jpg' },
+    { id: 'about-satellite-05', source: 'IMG_3103.jpg' },
+    ...Object.values(UNSPLASH_CREDITS)
+  ].map(({ id, source }) => ({
+    name: id,
+    source: path.join(projectRoot, 'assets', 'satellites', source),
     widths: [640],
     avifQuality: 50,
     webpQuality: 72
