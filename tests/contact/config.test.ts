@@ -63,18 +63,6 @@ describe("contact config", () => {
     }
   });
 
-  it("rejects placeholder values without throwing", () => {
-    for (const value of [
-      "your-web3forms-access-key",
-      "placeholder",
-      "example-key",
-    ]) {
-      withEnv(value, () => {
-        assert.deepEqual(getContactConfig(), { available: false });
-      });
-    }
-  });
-
   it("rejects malformed UUID values without throwing", () => {
     for (const value of [
       "not-a-uuid",

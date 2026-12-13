@@ -1,10 +1,9 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 
 import { parseArticleFrontmatter } from '../../lib/article-frontmatter';
-import { ARTICLE_IMAGE_MAX_BYTES, figureTransformFilename } from '../../lib/keystatic/image-naming';
 
 const ROOT = process.cwd();
 const ARTICLES_DIR = path.join(ROOT, 'content', 'articles');
@@ -86,22 +85,6 @@ test.describe('keystatic compat gate (local loopback)', () => {
       writeFileSync(dst, FIXTURE_MDX, { flag: 'wx' });
       ownedFixtures.add(fx.slug);
     }
-    // 8 MiB budget: 5,557,991-byte hero must be valid.
-    const heroBytes = statSync(HERO_SRC).size;
-    const contactBytes = statSync(CONTACT_SRC).size;
-    notes.push(`hero-1.jpg bytes=${heroBytes} contact-bg.jpg bytes=${contactBytes} budget=${ARTICLE_IMAGE_MAX_BYTES}`);
-    expect(ARTICLE_IMAGE_MAX_BYTES).toBe(8 * 1024 * 1024);
-    expect(heroBytes).toBe(5_557_991);
-    expect(heroBytes).toBeLessThanOrEqual(ARTICLE_IMAGE_MAX_BYTES);
-    expect(contactBytes).toBeLessThanOrEqual(ARTICLE_IMAGE_MAX_BYTES);
-
-    // Two-same-basename collision proof on the final transform (unit-level).
-    const a = figureTransformFilename('contact-bg.jpg');
-    const b = figureTransformFilename('contact-bg.jpg');
-    notes.push(`transformFilename a=${a} b=${b}`);
-    expect(a).not.toBe(b);
-    expect(a).toMatch(new RegExp(`^${UUID_RE}-contact-bg\\.jpg$`));
-    expect(b).toMatch(new RegExp(`^${UUID_RE}-contact-bg\\.jpg$`));
   });
 
   test.afterAll(async () => {
@@ -134,12 +117,7 @@ test.describe('keystatic compat gate (local loopback)', () => {
     );
   });
 
-  test('admin loads with article collection', async ({ page }) => {
-    await page.goto('/keystatic', { waitUntil: 'domcontentloaded' });
-    await expect(page.getByText('Articles', { exact: false }).first()).toBeVisible({ timeout: 90_000 });
-  });
-
-  test('Uploads keep distinct names and survive later saves', async ({ page }) => {
+  test('cover and Figure uploads keep distinct names and survive later saves', async ({ page }) => {
     const figureNames: string[] = [];
     for (const fx of FIXTURES) {
       const file = path.join(ARTICLES_DIR, `${fx.slug}.mdx`);

@@ -11,7 +11,7 @@ import { parseArticleFrontmatter } from '../../lib/article-frontmatter';
 const ROOT = process.cwd();
 
 test.describe('local editor session and save behavior', () => {
-  test('session negative: cookieless context loads the editor with no OAuth round-trip', async ({ browser }) => {
+  test('local editing opens without a GitHub session', async ({ browser }) => {
     // Fresh context: zero cookies, zero storage — no session of any kind.
     const context = await browser.newContext();
     const page = await context.newPage();
@@ -27,7 +27,7 @@ test.describe('local editor session and save behavior', () => {
     }
   });
 
-  test('session negative: unauthenticated API probe fails closed, never 500/503', async ({ request }) => {
+  test('local editing rejects an unknown API route without a server error', async ({ request }) => {
     // No session header/cookie of any kind. The official handler owns this
     // path in local mode; an unknown path must fail closed (404-family),
     // never 500 and never the secrets-missing 503.
@@ -35,7 +35,7 @@ test.describe('local editor session and save behavior', () => {
     expect([400, 404, 405]).toContain(res.status());
   });
 
-  test('Rejected local save preserves edits and can be retried', async ({ page }) => {
+  test('a rejected local save preserves edits and can be retried', async ({ page }) => {
     const slug = `editor-save-failure-${randomUUID()}`;
     const relativeFile = `content/articles/${slug}.mdx`;
     const file = path.join(ROOT, relativeFile);
