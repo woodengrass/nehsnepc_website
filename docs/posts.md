@@ -10,7 +10,7 @@ Drafts and their draft-only media stay off the published site, but every committ
 
 Article authorship is restricted to trusted repository writers. Public articles and branch previews filter executable MDX constructs as defense in depth. Registered blocks round-trip primitive literal props as data, while validation and derivative discovery use the same MDX syntax as rendering. Filtering does not make arbitrary MDX safe for untrusted authors. Revisit the authoring model if the club needs untrusted contributors or confidential drafts.
 
-Two draft defaults coexist by design: hand-written files default to published, while Keystatic new entries default to draft. Editors save to `preview/<github-username>`, preview their work, and publish via a pull request with squash self-merge after a successful Vercel preview build. Direct saves to `main` were abandoned because any save could trigger a production deployment and the branch selector alone could not prevent accidental publication. Renaming a slug is delete-plus-create with no redirect; the old URL 404s. Rollback is Git revert or redeploy of a prior Vercel deployment.
+Two draft defaults coexist by design: hand-written files default to published, while Keystatic new entries default to draft. Editors preview their saved drafts from `preview/<github-username>`, then turn off draft and save on that same branch before opening the pull request. Only a successful production deployment after squash merge publishes the article. Renaming a slug is delete-plus-create with no redirect; the old URL 404s. Rollback is a Git revert through a pull request or redeploy of a prior Vercel deployment.
 
 The read-only browser preview lets editors review saved branch commits without waiting for a Vercel build. The Keystatic **Preview** action opens that article on the current GitHub branch; in local storage mode it opens the local article route. Neither action includes unsaved edits. The repository is public, so branch preview needs neither editor sign-in nor a server render endpoint. The separate browser renderer must stay version-locked to production: use the same MDX compiler and plugin versions and preserve rendering parity when plugins or article components change. Preview covers use the committed original from the selected branch because a cover can change without changing its path, and the deployed manifest cannot verify a content match. Optimized GLBs come from the deployed site; use a deployment of the branch to review new or changed models.
 
@@ -20,7 +20,7 @@ Figure and Markdown uploads use the same source and responsive derivative pipeli
 
 ## External Contracts
 
-The green-build self-merge workflow is an editorial convention today. GitHub branch protection for `main` is planned; see [Technical Stack](./technical-stack.md#environment-and-deploy-runbook) for setup and the designated-admin bypass. The `/admin` gateway page is the editor training surface.
+GitHub protects `main`: a pull request and a passing `Project checks` job are required, with no direct pushes even for admins. Editors also check the Vercel preview deployment before squash merging. The `/admin` gateway page is the editor training surface.
 
 ## History
 
@@ -28,7 +28,7 @@ Legacy article media paths were fully migrated to managed `/images/generated/art
 
 ## Runbook
 
-Two paths, same contract. Browser editor: open `/admin`, follow into `/keystatic` with repository write access, create the `preview/<github-username>` branch through the editor dialog, fill structured fields, write with GFM plus only the registered blocks, upload through image fields, save explicitly (typing never autosaves), keep draft while developing, then pull request and self-merge after green build. Hand editing: copy the example article to a URL-safe slug, use valid frontmatter and registered components only, place sources under `assets/articles/<slug>/`, then run validation, generate images, set draft false to publish, pull request, and verify index, category, detail, mobile, heading anchors, metadata, sitemap, and RSS.
+Two paths, same contract. Browser editor: follow `/admin` with repository write access. In the Keystatic branch dialog enter just the GitHub username; Keystatic adds `preview/`. Save with draft on, check the saved article in `/preview`, then turn draft off and save on the same branch before opening the PR. Wait for `Project checks` and review the Vercel deployment preview, squash merge, and verify the production deployment and article. Hand editing: copy the example article to a URL-safe slug, use valid frontmatter and registered components, place sources under `assets/articles/<slug>/`, then run validation, generate images, set draft false before opening the PR, and verify index, category, detail, mobile, heading anchors, metadata, sitemap, and RSS.
 
 ## Change Rule
 

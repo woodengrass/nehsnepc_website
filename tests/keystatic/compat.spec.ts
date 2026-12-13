@@ -5,12 +5,6 @@ import { expect, test, type Page } from '@playwright/test';
 
 import { parseArticleFrontmatter } from '../../lib/article-frontmatter';
 import { ARTICLE_IMAGE_MAX_BYTES, figureTransformFilename } from '../../lib/keystatic/image-naming';
-import {
-  buildMissingSecretsResponse,
-  getGithubSecretsStatus,
-  getStorageKind,
-  isLocalMode
-} from '../../lib/keystatic/storage';
 
 const ROOT = process.cwd();
 const ARTICLES_DIR = path.join(ROOT, 'content', 'articles');
@@ -138,33 +132,6 @@ test.describe('keystatic compat gate (local loopback)', () => {
       path.join(EVIDENCE_DIR, 'compat-notes.log'),
       `${notes.join('\n')}\n`
     );
-  });
-
-  test('storage switch + secrets-missing 503 (no local fallback)', async ({ request }) => {
-    expect(isLocalMode({ NODE_ENV: 'development', NEXT_PUBLIC_KEYSTATIC_LOCAL_MODE: '1' } as NodeJS.ProcessEnv)).toBe(true);
-    expect(isLocalMode({ NODE_ENV: 'development', NEXT_PUBLIC_KEYSTATIC_LOCAL_MODE: '0' } as NodeJS.ProcessEnv)).toBe(false);
-    expect(isLocalMode({ NODE_ENV: 'production', NEXT_PUBLIC_KEYSTATIC_LOCAL_MODE: '1' } as NodeJS.ProcessEnv)).toBe(false);
-    expect(getStorageKind({ NODE_ENV: 'development', NEXT_PUBLIC_KEYSTATIC_LOCAL_MODE: '1' } as NodeJS.ProcessEnv)).toBe('local');
-    expect(getStorageKind({ NODE_ENV: 'production' } as NodeJS.ProcessEnv)).toBe('github');
-
-    const missing = getGithubSecretsStatus({} as NodeJS.ProcessEnv);
-    expect(missing.ok).toBe(false);
-    expect(missing.missing).toEqual(
-      expect.arrayContaining(['KEYSTATIC_GITHUB_CLIENT_ID', 'KEYSTATIC_GITHUB_CLIENT_SECRET', 'KEYSTATIC_SECRET'])
-    );
-    const res = buildMissingSecretsResponse(missing);
-    expect(res.status).toBe(503);
-    const body = await res.json();
-    expect(body.missing).toEqual(expect.arrayContaining(['KEYSTATIC_GITHUB_CLIENT_ID']));
-    // Redaction: fake secret values must never appear in the 503 body.
-    const leaked = JSON.stringify(body);
-    expect(leaked).not.toContain('ghp-fake-secret-value-123');
-    expect(leaked).not.toContain('super-secret-session-value-1234567890');
-
-    // Live loopback server runs in local mode: API must NOT answer 503.
-    const live = await request.get('/api/keystatic/__compat-probe');
-    notes.push(`live GET /api/keystatic/__compat-probe status=${live.status()}`);
-    expect(live.status()).not.toBe(503);
   });
 
   test('admin loads with article collection', async ({ page }) => {

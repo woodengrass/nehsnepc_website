@@ -332,7 +332,9 @@ async function checkSurfaces(base: string, expectPresent: boolean): Promise<{ st
   const robots = await getSurface('/robots.txt');
   const slugPath = `/tutorial/${SLUG}`;
   const shared: Record<string, boolean> = {
-    adminHasGateway: admin.text.includes('data-admin-root') && admin.text.includes('儲存與發佈'),
+    adminHasGateway: admin.text.includes('data-admin-root') &&
+      admin.text.includes('href="/keystatic"') &&
+      admin.text.includes('流程：從儲存到發佈'),
     sitemapHasTutorialLinks: sitemap.text.includes('/tutorial/'),
     topicCategoryClean: !topicCategory.text.includes(slugPath)
   };

@@ -1,29 +1,21 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { expect, test } from '@playwright/test';
 
+import { GET, POST } from '../../app/api/keystatic/[...params]/route';
 import {
   EXPECTED_GITHUB_REPO,
-  PRODUCTION_ORIGIN_ENV_VAR,
-  buildMissingSecretsResponse,
-  buildOriginMismatchResponse,
-  buildOriginNotConfiguredResponse,
-  buildPreviewDisabledResponse,
-  buildRepoMismatchResponse,
   getCanonicalOrigin,
   getGithubGateFailure,
   getGithubRepo,
   getGithubSecretsStatus,
   getRequestOrigin,
-  getStorageConfig,
-  getStorageKind,
   isCanonicalOriginConfigured,
   isLocalMode,
   isPreviewEnv,
-  isSafeMethod,
-  missingSecretsBody,
   normalizeOrigin,
   originsEquivalent
 } from '../../lib/keystatic/storage';
@@ -44,20 +36,35 @@ const FULL_ENV = {
 
 const apiRequest = (url: string, init?: RequestInit) => new Request(url, init);
 
-test.describe('github-mode guards (static, no live github)', () => {
+async function withEditorServer(deployment: string, run: (baseURL: string) => Promise<void>) {
+  const server = spawn(process.execPath, [
+    path.join(ROOT, 'node_modules/next/dist/bin/next'),
+    'dev', '--hostname', '127.0.0.1', '--port', '0'
+  ], {
+    cwd: ROOT,
+    env: { ...process.env, ...FULL_ENV, NODE_ENV: 'development', VERCEL_ENV: deployment, NEXT_PUBLIC_KEYSTATIC_LOCAL_MODE: '0' },
+    stdio: ['ignore', 'pipe', 'pipe']
+  });
+  const closed = once(server, 'close');
+  let output = '';
+  server.stdout.on('data', (data: Buffer) => { output += data.toString(); });
+  server.stderr.on('data', (data: Buffer) => { output += data.toString(); });
+  try {
+    await expect.poll(() => output, { timeout: 20_000 }).toMatch(/Ready in/);
+    const baseURL = output.match(/Local:\s+(http:\/\/127\.0\.0\.1:\d+)/)?.[1];
+    if (!baseURL) throw new Error(`No loopback URL in Next.js output:\n${output}`);
+    await run(baseURL);
+  } finally {
+    server.kill('SIGTERM');
+    await closed;
+  }
+}
+
+test.describe('github-mode guards (offline)', () => {
   test('local mode requires development with the flag and secrets need sufficient length', () => {
     expect(isLocalMode({ NODE_ENV: 'development', NEXT_PUBLIC_KEYSTATIC_LOCAL_MODE: '1' } as NodeJS.ProcessEnv)).toBe(true);
     expect(isLocalMode({ NODE_ENV: 'development' } as NodeJS.ProcessEnv)).toBe(false);
     expect(isLocalMode({ NODE_ENV: 'production', NEXT_PUBLIC_KEYSTATIC_LOCAL_MODE: '1' } as NodeJS.ProcessEnv)).toBe(false);
-    expect(getStorageKind({ NODE_ENV: 'production' } as NodeJS.ProcessEnv)).toBe('github');
-
-    // Ordinary dev without the flag cannot write locally.
-    expect(getStorageKind({ NODE_ENV: 'development' } as NodeJS.ProcessEnv)).toBe('github');
-    expect(getStorageConfig({ NODE_ENV: 'development' } as NodeJS.ProcessEnv)).toEqual({
-      kind: 'github',
-      repo: 'missing/missing',
-      branchPrefix: 'preview/'
-    });
 
     // Minimum lengths: client id 8, client secret 20, session secret 32,
     // public GitHub App slug 8 (official bundle requires it non-empty).
@@ -99,9 +106,7 @@ test.describe('github-mode guards (static, no live github)', () => {
     expect(isPreviewEnv({ VERCEL_ENV: 'production' } as unknown as NodeJS.ProcessEnv)).toBe(false);
     expect(isPreviewEnv({} as NodeJS.ProcessEnv)).toBe(false);
 
-    expect(isSafeMethod('GET')).toBe(true);
-    expect(isSafeMethod('HEAD')).toBe(true);
-    expect(isSafeMethod('POST')).toBe(false);
+    expect(getRequestOrigin(apiRequest('https://evil.example/x'))).toBe('https://evil.example');
   });
 
   test('gate order: preview -> secrets -> repo -> origin-configured -> origin equality', async () => {
@@ -118,6 +123,12 @@ test.describe('github-mode guards (static, no live github)', () => {
     expect(missingFail?.status).toBe(503);
     const missingBody = (await missingFail!.json()) as Record<string, unknown>;
     expect(missingBody.error).toBe('keystatic-github-not-configured');
+    expect(missingBody.missing).toEqual([
+      'KEYSTATIC_GITHUB_CLIENT_ID',
+      'KEYSTATIC_GITHUB_CLIENT_SECRET',
+      'KEYSTATIC_SECRET',
+      'NEXT_PUBLIC_KEYSTATIC_GITHUB_APP_SLUG'
+    ]);
 
     // 31-char session secret fails closed.
     const shortFail = getGithubGateFailure(apiRequest(`${CANONICAL}/api/keystatic/a`), {
@@ -235,47 +246,84 @@ test.describe('github-mode guards (static, no live github)', () => {
     }
   });
 
-  test('all failure bodies are redacted (names only, never values)', async () => {
-    const secrets = {
-      KEYSTATIC_GITHUB_CLIENT_ID: 'ghp-fake-secret-value-123',
-      KEYSTATIC_GITHUB_CLIENT_SECRET: 'super-client-secret-value-1234567890',
-      KEYSTATIC_SECRET: 'super-secret-session-value-1234567890',
-      NEXT_PUBLIC_KEYSTATIC_GITHUB_APP_SLUG: 'fake-app-slug-value-12345678'
-    };
-    const bodies: string[] = [];
-    bodies.push(JSON.stringify(missingSecretsBody(getGithubSecretsStatus({} as NodeJS.ProcessEnv))));
-    bodies.push(JSON.stringify(await buildMissingSecretsResponse(getGithubSecretsStatus({} as NodeJS.ProcessEnv)).json()));
-    bodies.push(JSON.stringify(await buildOriginMismatchResponse().json()));
-    bodies.push(JSON.stringify(await buildPreviewDisabledResponse().json()));
-    bodies.push(JSON.stringify(await buildRepoMismatchResponse().json()));
-    bodies.push(JSON.stringify(await buildOriginNotConfiguredResponse().json()));
-    for (const body of bodies) {
-      for (const value of Object.values(secrets)) expect(body).not.toContain(value);
+  test('GET and POST refuse blocked requests before Keystatic bootstrap and redact the response', async () => {
+    const originalEnv = process.env;
+    const wrongOrigin = 'https://wrong-editor-origin.example';
+    const wrongRepo = 'other/wrong-editor-repo';
+    const missingAppConfig = { KEYSTATIC_GITHUB_CLIENT_ID: '', KEYSTATIC_SECRET: 'short-private-value' };
+    const cases = [
+      { env: { ...missingAppConfig, VERCEL_ENV: 'preview' }, status: 403, code: 'keystatic-preview-disabled' },
+      { env: missingAppConfig, status: 503, code: 'keystatic-github-not-configured' },
+      { env: { KEYSTATIC_GITHUB_REPO: wrongRepo }, status: 503, code: 'keystatic-github-repo-mismatch' },
+      { env: { KEYSTATIC_PRODUCTION_ORIGIN: '' }, status: 503, code: 'keystatic-origin-not-configured' },
+      { env: {}, status: 403, code: 'keystatic-origin-forbidden' }
+    ];
+    try {
+      for (const { env, status, code } of cases) {
+        process.env = { ...originalEnv, ...FULL_ENV, VERCEL_ENV: 'production', NEXT_PUBLIC_KEYSTATIC_LOCAL_MODE: '1', ...env };
+        for (const [method, handler] of [['GET', GET], ['POST', POST]] as const) {
+          const response = await handler(apiRequest(`${wrongOrigin}/api/keystatic/unknown`, { method }));
+          expect(response.status, `${method}: ${code}`).toBe(status);
+          const body = await response.text();
+          expect(JSON.parse(body)).toMatchObject({ error: code });
+          if (code === 'keystatic-github-not-configured') {
+            expect(JSON.parse(body).missing).toEqual(['KEYSTATIC_GITHUB_CLIENT_ID', 'KEYSTATIC_SECRET']);
+          }
+          for (const value of [
+            FULL_ENV.KEYSTATIC_GITHUB_CLIENT_ID!,
+            FULL_ENV.KEYSTATIC_GITHUB_CLIENT_SECRET!,
+            FULL_ENV.KEYSTATIC_SECRET!,
+            FULL_ENV.NEXT_PUBLIC_KEYSTATIC_GITHUB_APP_SLUG!,
+            missingAppConfig.KEYSTATIC_SECRET,
+            wrongOrigin,
+            wrongRepo
+          ]) {
+            expect(body, `${method}: ${code}`).not.toContain(value);
+          }
+        }
+      }
+    } finally {
+      process.env = originalEnv;
     }
-    expect(PRODUCTION_ORIGIN_ENV_VAR).toBe('KEYSTATIC_PRODUCTION_ORIGIN');
-    expect(getRequestOrigin(apiRequest('https://evil.example/x'))).toBe('https://evil.example');
   });
 
-  test('route hardens bootstrap: gate before handler, no local fallback', () => {
-    const src = read('app/api/keystatic/[...params]/route.ts');
-    expect(src).toContain('getGithubGateFailure');
-    expect(src.indexOf('getGithubGateFailure')).toBeLessThan(src.indexOf('makeRouteHandler'));
-    expect(src).not.toContain("kind: 'local'");
-    expect(src).toContain('force-dynamic');
+  test('the configured canonical API route hands login to the official GitHub flow', async () => {
+    const originalEnv = process.env;
+    try {
+      process.env = { ...originalEnv, ...FULL_ENV, VERCEL_ENV: 'production', NEXT_PUBLIC_KEYSTATIC_LOCAL_MODE: '0' };
+      const response = await GET(apiRequest(`${CANONICAL}/api/keystatic/github/login`));
+      expect(response.status).toBe(307);
+      const redirect = new URL(response.headers.get('location')!);
+      expect(redirect.origin + redirect.pathname).toBe('https://github.com/login/oauth/authorize');
+      expect(redirect.searchParams.get('redirect_uri')).toBe(`${CANONICAL}/api/keystatic/github/oauth/callback`);
+    } finally {
+      process.env = originalEnv;
+    }
   });
 
-  test('ui guard: literal-origin 308 for safe GET, preview unavailable, noindex', () => {
-    const src = read('app/keystatic/layout.tsx');
-    expect(src).toContain('permanentRedirect(`${canonical}/keystatic`)');
-    expect(src).toContain('isPreviewEnv');
-    expect(src).toContain('data-keystatic-unavailable');
-    expect(src).toContain('index: false');
-    // The redirect target is the literal canonical origin — the request Host
-    // never flows into it (only `canonical`, derived from server-only env).
-    const redirectLines = src.split('\n').filter((line) => line.includes('permanentRedirect(`${'));
-    expect(redirectLines.length).toBe(1);
-    expect(redirectLines[0]).not.toContain('host');
-    expect(redirectLines[0]).not.toContain('Header');
+  test('preview editor shows an unindexed unavailable page before redirecting or loading the editor', async ({ page, request }) => {
+    test.setTimeout(60_000);
+    await withEditorServer('preview', async (baseURL) => {
+      const url = `${baseURL}/keystatic`;
+      const response = await request.get(url, { maxRedirects: 0 });
+      expect(response.status()).toBe(200);
+      await page.goto(url);
+      await expect(page.getByRole('heading', { name: '編輯器暫時無法使用' })).toBeVisible();
+      await expect(page.getByText('預覽部署不開放文章編輯。')).toBeVisible();
+      await expect(page.getByRole('link', { name: '返回編輯入口' })).toHaveAttribute('href', '/admin');
+      await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content', 'noindex, nofollow');
+    });
+  });
+
+  test('GitHub editor redirects GET and HEAD to the configured origin', async ({ request }) => {
+    test.setTimeout(60_000);
+    await withEditorServer('production', async (baseURL) => {
+      for (const method of ['GET', 'HEAD']) {
+        const response = await request.fetch(`${baseURL}/keystatic`, { method, maxRedirects: 0 });
+        expect(response.status()).toBe(308);
+        expect(response.headers().location).toBe(`${CANONICAL}/keystatic`);
+      }
+    });
   });
 
   test('.env.example documents vars with placeholders only', () => {
@@ -303,7 +351,7 @@ test.describe('github-mode guards (static, no live github)', () => {
     expect(src).toContain('!.env.example');
   });
 
-  test('config storage uses the pinned repo (browser-safe, no server-env read)', async ({}, testInfo) => {
+  test('Keystatic config uses the pinned GitHub repo except in explicit local development', async ({}, testInfo) => {
     testInfo.setTimeout(180_000);
     // Static: the browser bundle cannot read server-only env (Next.js only
     // inlines NEXT_PUBLIC_*), so the config must resolve the GitHub repo
@@ -320,7 +368,7 @@ test.describe('github-mode guards (static, no live github)', () => {
     // (Response/URL/Request are edge-safe).
     expect(read('lib/keystatic/storage.ts')).not.toContain('node:');
 
-    // Runtime: evaluate the ACTUAL exported config in fresh processes (the
+    // Evaluate the actual exported config in fresh processes (the
     // module reads env once at import, so each shape needs its own process).
     const probeDir = mkdtempSync(path.join(tmpdir(), 'keystatic-pin-probe-'));
     const probe = path.join(probeDir, 'probe.mts');
@@ -338,21 +386,15 @@ test.describe('github-mode guards (static, no live github)', () => {
             encoding: 'utf8'
           })
         );
-      // Production-like browser bundle: server-only repo vars ABSENT.
-      const prodEnv = { ...process.env, NODE_ENV: 'production' } as Record<string, string | undefined>;
-      delete prodEnv.KEYSTATIC_GITHUB_REPO;
-      delete prodEnv.KEYSTATIC_GITHUB_REPO_OWNER;
-      delete prodEnv.KEYSTATIC_GITHUB_REPO_NAME;
-      delete prodEnv.NEXT_PUBLIC_KEYSTATIC_LOCAL_MODE;
-      expect(run(prodEnv as NodeJS.ProcessEnv)).toEqual({
+      const githubStorage = {
         kind: 'github',
         repo: 'woodengrass/nehsnepc_website',
         branchPrefix: 'preview/'
-      });
-      // Local flags: loopback storage, unchanged.
-      expect(run({ ...process.env, NODE_ENV: 'development', NEXT_PUBLIC_KEYSTATIC_LOCAL_MODE: '1' })).toEqual({
-        kind: 'local'
-      });
+      };
+      const wrongRepoEnv = { ...process.env, KEYSTATIC_GITHUB_REPO: 'other/repo' };
+      expect(run({ ...wrongRepoEnv, NODE_ENV: 'production', NEXT_PUBLIC_KEYSTATIC_LOCAL_MODE: '1' })).toEqual(githubStorage);
+      expect(run({ ...wrongRepoEnv, NODE_ENV: 'development', NEXT_PUBLIC_KEYSTATIC_LOCAL_MODE: '0' })).toEqual(githubStorage);
+      expect(run({ ...wrongRepoEnv, NODE_ENV: 'development', NEXT_PUBLIC_KEYSTATIC_LOCAL_MODE: '1' })).toEqual({ kind: 'local' });
     } finally {
       rmSync(probeDir, { recursive: true, force: true });
     }

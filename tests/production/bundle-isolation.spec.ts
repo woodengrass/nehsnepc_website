@@ -57,17 +57,20 @@ test.describe('bundle isolation (served production JS)', () => {
     });
   }
 
-  test('/keystatic DOES contain editor code (positive control)', async ({ request }) => {
-    const pageRes = await request.get('/keystatic');
-    expect(pageRes.status()).toBe(200);
-    const html = await pageRes.text();
-    const chunks = chunkUrls(html);
-    expect(chunks.length).toBeGreaterThan(0);
-    const chunksWithCommitMutation = [];
-    for (const chunkUrl of chunks) {
-      const js = await servedJs(request, chunkUrl);
-      if (/\bcreateCommitOnBranch\s*\(input:/.test(js)) chunksWithCommitMutation.push(chunkUrl);
-    }
-    expect(chunksWithCommitMutation.length, '/keystatic JS must contain the editor save mutation').toBeGreaterThan(0);
+  test('opening /keystatic loads the editor code (positive control)', async ({ page }) => {
+    await page.route(/\/keystatic$/, (route) => route.continue({
+      headers: { ...route.request().headers(), 'x-forwarded-proto': 'https' }
+    }));
+    const chunks: Promise<string>[] = [];
+    page.on('response', (response) => {
+      if (response.ok() && new URL(response.url()).pathname.match(/^\/_next\/static\/.+\.js$/)) {
+        chunks.push(response.text());
+      }
+    });
+    const response = await page.goto('/keystatic');
+    expect(response?.status()).toBe(200);
+    await expect(page.getByRole('button', { name: 'Log in with GitHub' })).toHaveAttribute('href', '/api/keystatic/github/login');
+    expect((await Promise.all(chunks)).some((js) => /\bcreateCommitOnBranch\s*\(input:/.test(js)),
+      '/keystatic JS must contain the editor save mutation').toBe(true);
   });
 });
