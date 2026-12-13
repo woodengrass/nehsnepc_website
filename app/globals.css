@@ -15,7 +15,6 @@
   & a:is(:hover, :focus) {
     border-color: transparent;
     color: inherit;
-    outline: none;
     text-decoration: underline;
     transition: none;
   }
@@ -69,6 +68,12 @@
     overflow: hidden;
   }
 
+  /* The document element is the viewport scroller; locking body alone is insufficient. */
+  html:has(body.menu-open) {
+    overflow: hidden;
+    overscroll-behavior: none;
+  }
+
   /* 管理入口隔離：admin/Keystatic 表面以 [data-admin-root] 標記，
      經由 :has 隱藏全站顆粒與導覽鉻層，無需 pathname 客戶端邏輯。 */
   body:has([data-admin-root]) .grain-overlay,
@@ -117,11 +122,6 @@
     cursor: pointer;
   }
 
-  :focus-visible {
-    outline: 2px solid var(--color-text);
-    outline-offset: 4px;
-  }
-
   @media (max-width: 767px) {
     :root {
       --header-height: 58px;
@@ -145,13 +145,105 @@
   }
 }
 
+:focus-visible {
+  outline: 2px solid var(--color-text);
+  outline-offset: 4px;
+}
+
+@media (forced-colors: active) {
+  :focus-visible {
+    outline-color: Highlight;
+  }
+}
+
+.site-nav-trigger {
+  position: fixed;
+  z-index: 200;
+  top: 2rem;
+  right: 2rem;
+  width: 2rem;
+  height: 1.5rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  background: transparent;
+}
+
+.site-nav-trigger[aria-expanded='false'] {
+  mix-blend-mode: difference;
+}
+
+/* Keep a 44px hit area around the live icon. */
+.site-nav-trigger::before {
+  content: '';
+  position: absolute;
+  inset: -10px -6px;
+}
+
+.site-nav-trigger span {
+  width: 100%;
+  height: 2px;
+  background: white;
+  transition: transform 300ms ease-in-out, opacity 300ms ease-in-out, background-color 300ms ease-in-out;
+}
+
+.site-nav-trigger[aria-expanded='true'] span { background: var(--color-text); }
+.site-nav-trigger[aria-expanded='true'] span:first-child { transform: translateY(0.6rem) rotate(45deg); }
+.site-nav-trigger[aria-expanded='true'] span:nth-child(2) { opacity: 0; }
+.site-nav-trigger[aria-expanded='true'] span:last-child { transform: translateY(-0.6rem) rotate(-45deg); }
+
+.site-nav-panel {
+  position: fixed;
+  inset: 0;
+  z-index: 150;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 4rem var(--page-pad);
+  background: var(--color-bg);
+  opacity: 0;
+  transition: opacity 400ms ease-in-out;
+}
+
+.site-nav-panel[aria-hidden='false'] {
+  opacity: 1;
+}
+
+.site-nav-link {
+  font-size: 3rem;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.02em;
+  opacity: 0;
+  transform: translateY(1.25rem);
+  transition: opacity 400ms ease-in-out, transform 400ms ease-in-out;
+}
+
+.site-nav-link[aria-current='page'] {
+  color: var(--color-red);
+}
+
+.site-nav-panel[aria-hidden='false'] .site-nav-link {
+  opacity: 1;
+  transform: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .site-nav-trigger span,
+  .site-nav-panel,
+  .site-nav-link {
+    transition: none !important;
+  }
+}
+
 /* 全站顆粒：靜態 SVG 噪聲，contain 隔離合成，視覺與原 Tailwind 寫法一致。 */
 .grain-overlay {
   pointer-events: none;
   position: fixed;
   inset: 0;
   z-index: 999;
-  background-image: url("data:image/svg+xml,%3Csvg_viewBox='0_0_512_512'_xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter_id='g'%3E%3CfeTurbulence_type='fractalNoise'_baseFrequency='.72'_numOctaves='4'_stitchTiles='stitch'/%3E%3C/filter%3E%3Crect_width='100%25'_height='100%25'_filter='url(%23g)'/%3E%3C/svg%3E");
+  background-image: url("data:image/svg+xml,%3Csvg%20viewBox='0%200%20512%20512'%20xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter%20id='g'%3E%3CfeTurbulence%20type='fractalNoise'%20baseFrequency='.72'%20numOctaves='4'%20stitchTiles='stitch'/%3E%3C/filter%3E%3Crect%20width='100%25'%20height='100%25'%20filter='url(%23g)'/%3E%3C/svg%3E");
   background-size: 420px 420px;
   background-repeat: repeat;
   opacity: 0.045;

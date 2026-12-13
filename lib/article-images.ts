@@ -17,19 +17,21 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-
-export const ARTICLE_GENERATED_PREFIX = '/images/generated/articles/';
+import { cache } from 'react';
+import { ARTICLE_GENERATED_PREFIX } from './article-settings';
 
 export type ArticleManifestItem = {
   mtimeMs: number;
   size: number;
+  width: number;
+  height: number;
   widths: number[];
   fallback: string;
   outputs: string[];
 };
 
 type ArticleManifest = {
-  version: 1;
+  version: 2;
   generatedAt: string | null;
   tools: { sharp: string; node: string } | null;
   items: Record<string, ArticleManifestItem>;
@@ -40,13 +42,15 @@ export type ArticleImageSet = {
   rel: string;
   /** Measured non-upscaled widths from the manifest. */
   widths: number[];
+  width: number;
+  height: number;
   avifSrcSet: string;
   webpSrcSet: string;
   /** Fallback `<img>` src: the serialized path itself (fallback is emitted there). */
   fallbackSrc: string;
 };
 
-function readManifest(): ArticleManifest | null {
+const readManifest = cache(function readManifest(): ArticleManifest | null {
   try {
     const manifestPath = path.join(process.cwd(), 'public', 'images', 'generated', 'articles.manifest.json');
     const raw = JSON.parse(fs.readFileSync(manifestPath, 'utf8')) as unknown;
@@ -57,7 +61,7 @@ function readManifest(): ArticleManifest | null {
   } catch {
     return null;
   }
-}
+});
 
 /**
  * Resolve a managed article image src to its manifest-derived responsive set.
@@ -70,7 +74,7 @@ export function articleImageSet(src: string): ArticleImageSet | null {
   if (rel.length === 0 || rel.includes('..')) return null;
   const manifest = readManifest();
   const item = manifest?.items[rel];
-  if (!item || !Array.isArray(item.widths) || item.widths.length === 0) return null;
+  if (!item || !Array.isArray(item.widths) || !(item.width > 0) || !(item.height > 0)) return null;
   const slash = rel.lastIndexOf('/');
   const dir = slash >= 0 ? rel.slice(0, slash) : '';
   const file = slash >= 0 ? rel.slice(slash + 1) : rel;
@@ -81,6 +85,8 @@ export function articleImageSet(src: string): ArticleImageSet | null {
   return {
     rel,
     widths,
+    width: item.width,
+    height: item.height,
     avifSrcSet: widths.map((width) => `${prefix}-${width}.avif ${width}w`).join(', '),
     webpSrcSet: widths.map((width) => `${prefix}-${width}.webp ${width}w`).join(', '),
     fallbackSrc: src

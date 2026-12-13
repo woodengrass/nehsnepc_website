@@ -8,7 +8,7 @@
  */
 
 export type CameraKey = 'iso' | 'shutter' | 'aperture';
-export type CompensationExclude = CameraKey | 'nd' | null;
+type CompensationKey = CameraKey | 'nd';
 
 export interface CameraValues {
   iso: number;
@@ -99,11 +99,12 @@ export const TARGET_MIN = -10;
 export const TARGET_MAX = 10;
 export const FLASH_MIN = -9;
 export const FLASH_MAX = 0;
-export const ND_MIN_STOPS = 1;
-export const ND_MAX_STOPS = 10;
+const ND_MIN_STOPS = ND_PRESETS[0].stops;
+const ND_MAX_STOPS = ND_PRESETS[ND_PRESETS.length - 1].stops;
+const AUTO_SHUTTER_MAX = 30;
 
 /** Compensation scans unlocked parameters in this fixed photographic order. */
-const COMPENSATION_ORDER: readonly (CameraKey | 'nd')[] = [
+const COMPENSATION_ORDER: readonly CompensationKey[] = [
   'shutter',
   'aperture',
   'iso',
@@ -135,8 +136,12 @@ export function sliderIndex(key: CameraKey, value: number): number {
   return nearestIndex(VALUE_SETS[key], value);
 }
 
+export function roundEv(value: number): number {
+  return Number(value.toFixed(1));
+}
+
 export function signed(value: number): string {
-  const rounded = Number(value.toFixed(1));
+  const rounded = roundEv(value);
   return `${rounded > 0 ? '+' : ''}${rounded.toFixed(1)}`;
 }
 
@@ -147,12 +152,14 @@ export function formatValue(key: CameraKey, value: number): string {
     return `f/${value < 10 ? value.toFixed(1) : Math.round(value)}`;
   }
   const index = nearestIndex(SHUTTER_VALUES, value);
-  if (Math.abs(SHUTTER_VALUES[index] - value) < 0.000001) {
+  if (SHUTTER_VALUES[index] === value) {
     return SHUTTER_LABELS[index];
   }
-  // 非預設快門：<1s 用分數（相機慣例），>=1s 用秒數，避免小快門被 toFixed(1) 吃成 0.0s。
-  if (value < 1 && value > 0) return `1/${Math.round(1 / value)}`;
-  return `${Number(value.toFixed(1))}s`;
+  if (value < 1) {
+    const denominator = Number((1 / value).toPrecision(12));
+    if (1 / denominator === value) return `1/${denominator}`;
+  }
+  return `${value}s`;
 }
 
 export function formatEditableValue(key: CameraKey, value: number): string {
@@ -176,12 +183,7 @@ export function ambientStops(
   camera: CameraValues,
   ndStops: number
 ): number {
-  return (
-    Math.log2(camera.iso / 100) +
-    Math.log2(camera.shutter) -
-    2 * Math.log2(camera.aperture) -
-    ndStops
-  );
+  return flashStops(camera, ndStops) + Math.log2(camera.shutter);
 }
 
 export function flashStops(
@@ -189,7 +191,7 @@ export function flashStops(
   ndStops: number
 ): number {
   return (
-    Math.log2(camera.iso / 100) -
+    (Math.log2(camera.iso) - Math.log2(100)) -
     2 * Math.log2(camera.aperture) -
     ndStops
   );
@@ -207,14 +209,15 @@ export function ambientEv(
   return ambientStops(camera, ndStops) - baseAmbient;
 }
 
-export function clampTarget(raw: number): number {
-  if (!Number.isFinite(raw)) return 0;
-  return Math.max(TARGET_MIN, Math.min(TARGET_MAX, raw));
+function boundedFlashPower(required: number) {
+  const power = Math.max(FLASH_MIN, Math.min(FLASH_MAX, required));
+  return { power, residual: required - power };
 }
 
-export function clampFlashPower(raw: number): number {
-  if (!Number.isFinite(raw)) return FLASH_MIN;
-  return Math.max(FLASH_MIN, Math.min(FLASH_MAX, raw));
+export function customFlashPower(flash: FlashEntry, camera: CameraValues, ndStops: number) {
+  return boundedFlashPower(
+    flash.basePower - (flashStops(camera, ndStops) - flash.baseExposureStops)
+  );
 }
 
 export function estimatedPower(
@@ -222,46 +225,44 @@ export function estimatedPower(
   ndStops: number,
   gn: number,
   distance: number
-): number {
-  const safeGn = Math.max(1, gn);
-  const safeDistance = Math.max(0.1, distance);
-  const isoGn = safeGn * Math.sqrt(camera.iso / 100);
-  const requiredPower =
-    2 * Math.log2((camera.aperture * safeDistance) / isoGn) + ndStops;
-  return clampFlashPower(requiredPower);
+) {
+  return boundedFlashPower(
+    2 * (Math.log2(distance) - Math.log2(gn)) - flashStops(camera, ndStops)
+  );
+}
+
+export function parsePositiveNumber(raw: string, minimum = 0): number | null {
+  const text = raw.trim();
+  if (!/^\+?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(text)) return null;
+  const value = Number(text);
+  return Number.isFinite(value) && value > 0 && value >= minimum ? value : null;
 }
 
 /**
  * Parse a hand-typed camera value. Returns `null` for invalid input so the
  * caller can restore the previous display instead of storing garbage.
- *
- * 快門：先去秒後綴再測分數，否則「1/125s」「1/125秒」會因尾巴對不上 regex、
- * 掉到 Number("1/125")=NaN 被當無效輸入。
  */
 export function parseDirectValue(
   key: CameraKey,
   raw: string
 ): number | null {
-  const normalized = raw.trim().toLowerCase().replace(/\s+/g, '');
-  if (!normalized) return null;
+  const normalized = raw.trim().toLowerCase();
   if (key === 'iso') {
-    const value = Number(normalized.replace('iso', ''));
-    return Number.isFinite(value) && value > 0 ? value : null;
+    return parsePositiveNumber(normalized.replace(/^iso/, ''), 1);
   }
   if (key === 'aperture') {
-    const value = Number(
-      normalized.replace('f/', '').replace('f', '')
-    );
-    return Number.isFinite(value) && value > 0 ? value : null;
+    return parsePositiveNumber(normalized.replace(/^f(?:\s*\/)?/, ''));
   }
-  const bare = normalized.replace(/秒/g, '').replace(/s/g, '');
-  const fraction = bare.match(/^(\d+(?:\.\d+)?)\/(\d+(?:\.\d+)?)$/);
-  if (fraction) {
-    const value = Number(fraction[1]) / Number(fraction[2]);
-    return Number.isFinite(value) && value > 0 ? value : null;
+  const parts = normalized.replace(/(?:秒|s)$/, '').split('/');
+  if (parts.length === 1) return parsePositiveNumber(parts[0]);
+  if (parts.length !== 2) return null;
+  const numerator = parsePositiveNumber(parts[0]);
+  const denominator = parsePositiveNumber(parts[1]);
+  if (numerator !== null && denominator !== null) {
+    const seconds = numerator / denominator;
+    if (Number.isFinite(seconds) && seconds > 0) return seconds;
   }
-  const value = Number(bare);
-  return Number.isFinite(value) && value > 0 ? value : null;
+  return null;
 }
 
 export interface CompensationInput {
@@ -270,74 +271,103 @@ export interface CompensationInput {
   locks: Locks;
   target: number;
   baseAmbient: number;
-  exclude?: CompensationExclude;
+  exclude?: CompensationKey;
+}
+
+export interface CompensationLimit {
+  key: CompensationKey;
+  bound: 'min' | 'max';
 }
 
 export interface CompensationResult {
   camera: CameraValues;
   nds: NdFilter[];
+  limits: CompensationLimit[];
+  residual: number;
+}
+
+const EXPOSURE_FACTORS: Record<CameraKey, number> = {
+  shutter: 1,
+  aperture: -2,
+  iso: 1,
+};
+
+function shutterSeconds(logSeconds: number): number {
+  return Number((2 ** logSeconds).toPrecision(6));
 }
 
 /**
- * Move the first eligible unlocked parameter toward `target`. Discrete camera
- * values are searched for minimum target error; ND compensation rewrites only
- * the first attached filter and does nothing when no ND exists.
+ * Spend the remaining gap in priority order. Shutter times over one second
+ * can be set directly; other camera adjustments use the nearest EV preset.
+ * Only the first ND can change, so stacked filters keep their other settings.
  */
 export function compensate(input: CompensationInput): CompensationResult {
-  const { locks, target, baseAmbient, exclude = null } = input;
-  const key = COMPENSATION_ORDER.find(
-    (candidate) => candidate !== exclude && !locks[candidate]
-  );
-  if (!key) {
-    return { camera: { ...input.camera }, nds: input.nds.map((nd) => ({ ...nd })) };
+  const { locks, target, baseAmbient, exclude } = input;
+  const camera = { ...input.camera };
+  const nds = [...input.nds];
+  const limits: CompensationLimit[] = [];
+  const shutterMax = Math.max(AUTO_SHUTTER_MAX, camera.shutter);
+  let residual = target - ambientEv(camera, totalNdStops(nds), baseAmbient);
+
+  for (const key of COMPENSATION_ORDER) {
+    if (Math.abs(residual) < 1e-9) break;
+    if (key === exclude || locks[key]) continue;
+    if (key === 'nd') {
+      const filter = nds[0];
+      if (!filter) continue;
+      const required = filter.stops - residual;
+      if (required < ND_MIN_STOPS) limits.push({ key, bound: 'min' });
+      if (required > ND_MAX_STOPS) limits.push({ key, bound: 'max' });
+      const stops = Math.max(ND_MIN_STOPS, Math.min(ND_MAX_STOPS, Math.round(required)));
+      if (stops !== filter.stops) nds[0] = { ...filter, name: `ND${2 ** stops}`, stops };
+    } else {
+      const presets = VALUE_SETS[key];
+      const min = Math.min(presets[0], presets[presets.length - 1]);
+      const max = key === 'shutter' ? shutterMax : presets[presets.length - 1];
+      const current = camera[key];
+      const desired = Math.log2(current) + residual / EXPOSURE_FACTORS[key];
+      const maxLog = Math.log2(max);
+      if (desired < Math.log2(min)) limits.push({ key, bound: 'min' });
+      if (desired > maxLog) limits.push({ key, bound: 'max' });
+
+      if (key === 'shutter' && desired > 0) {
+        camera.shutter = desired >= maxLog ? max : shutterSeconds(desired);
+      } else {
+        let nearest = current;
+        for (const preset of presets) {
+          if (Math.abs(Math.log2(preset) - desired) < Math.abs(Math.log2(nearest) - desired)) {
+            nearest = preset;
+          }
+        }
+        camera[key] = nearest;
+      }
+    }
+    residual = target - ambientEv(camera, totalNdStops(nds), baseAmbient);
+    if (roundEv(residual) === 0) break;
   }
-  if (key === 'nd') {
-    const nds = input.nds.map((nd) => ({ ...nd }));
-    if (!nds.length) return { camera: { ...input.camera }, nds };
-    const otherStops = totalNdStops(nds) - nds[0].stops;
-    const required =
-      ambientStops(input.camera, 0) - baseAmbient - target - otherStops;
-    const stops = Math.max(
-      ND_MIN_STOPS,
-      Math.min(ND_MAX_STOPS, Math.round(required))
-    );
-    const multiplier = 2 ** stops;
-    nds[0] = { ...nds[0], name: `ND${multiplier}`, stops };
-    return { camera: { ...input.camera }, nds };
-  }
-  const nd = totalNdStops(input.nds);
-  let best = input.camera[key];
-  let smallestError = Infinity;
-  for (const value of VALUE_SETS[key]) {
-    const candidate: CameraValues = { ...input.camera, [key]: value };
-    const error = Math.abs(
-      ambientStops(candidate, nd) - baseAmbient - target
-    );
-    if (error < smallestError) {
-      best = value;
-      smallestError = error;
+
+  // A later preset may overshoot after the shutter hit its upper limit.
+  // In that case a slightly shorter long exposure can land exactly on target.
+  if (roundEv(residual) !== 0 && !locks.shutter && exclude !== 'shutter') {
+    const desired = Math.log2(camera.shutter) + residual;
+    if (desired > 0 && desired < Math.log2(shutterMax)) {
+      camera.shutter = shutterSeconds(desired);
+      residual = target - ambientEv(camera, totalNdStops(nds), baseAmbient);
     }
   }
-  return {
-    camera: { ...input.camera, [key]: best },
-    nds: input.nds.map((ndFilter) => ({ ...ndFilter }))
-  };
+  return { camera, nds, limits, residual };
 }
 
 /**
- * Follow ambient drift for custom-mode flashes: each flash keeps the offset it
- * had against its own baseline exposure. Estimate-mode flashes are untouched.
+ * Keep the custom baseline current even while the live GN estimate is shown.
  */
 export function syncCustomFlashPowers(
   flashes: readonly FlashEntry[],
   camera: CameraValues,
   ndStops: number
 ): FlashEntry[] {
-  const current = flashStops(camera, ndStops);
   return flashes.map((flash) => {
-    if (flash.mode !== 'custom') return flash;
-    const needed = flash.basePower - (current - flash.baseExposureStops);
-    const power = clampFlashPower(Math.round(needed * 10) / 10);
+    const power = roundEv(customFlashPower(flash, camera, ndStops).power);
     if (power === flash.power && power === flash.draftPower) return flash;
     return { ...flash, power, draftPower: power };
   });

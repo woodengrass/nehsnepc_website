@@ -10,6 +10,8 @@ Nothing persists to URL, storage, cookie, or backend. Reload restores defaults. 
 
 Free-text fields commit on Enter or blur and silently ignore invalid input with no announced validation message. Cross-midnight time ranges stay representable: there is no end-before-start rejection. ND compensation adjusts only the first attached filter and does not solve combinations.
 
+Automatic compensation carries any remaining difference through the unlocked parameters and reports the gap if the available settings cannot meet the target. It can compute a long shutter time up to the normal 30-second camera limit; a manually entered longer exposure can be held or shortened. The requested target stays separate from the actual exposure when holding or compensating.
+
 The catalogue status union is load-bearing: available entries link out, coming-soon entries render non-interactive. Sitemap coverage follows the same split.
 
 ## History
@@ -18,7 +20,7 @@ The legacy `lib/exposure/exposure_calculator.js` DOM engine was deleted along wi
 
 ## Runbook
 
-When adding a tool: create the route first, add the catalogue entry with sitemap coverage and meaningful image alternatives, and verify unavailable entries stay non-interactive across desktop, tablet, and mobile widths.
+When adding a tool: create the route first and add the catalogue entry with meaningful image alternatives. Available entries are included in the sitemap automatically. Verify unavailable entries stay non-interactive across desktop, tablet, and mobile widths.
 
 When changing the calculator: verify presets and formulas against expected photographic stops, exercise direct input (valid, invalid, out-of-preset), target locking under every lock combination including all-locked, ND compensation with zero, one, and multiple filters, both flash modes after ISO, aperture, and ND changes, and baseline semantics with route remount cleanup. Test at desktop and mobile widths plus 320px and 390px with mouse, touch, keyboard-only navigation, and reduced motion, and confirm no document-level horizontal overflow.
 

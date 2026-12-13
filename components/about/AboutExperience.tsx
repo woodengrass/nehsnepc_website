@@ -4,13 +4,9 @@ import { useEffect } from 'react';
 import { ABOUT_FOCUS_CONTENT } from '@/lib/about_content';
 
 type GsapInstance = typeof import('gsap').gsap;
-type GsapMatchMedia = ReturnType<GsapInstance['matchMedia']>;
-type ScrollTriggerInstance = typeof import('gsap/ScrollTrigger').ScrollTrigger;
+type GsapContext = ReturnType<GsapInstance['context']>;
+type ScrollTriggerInstance = InstanceType<typeof import('gsap/ScrollTrigger').ScrollTrigger>;
 type ArchiveSceneModule = typeof import('@/lib/archive_scene');
-
-type ArchiveSceneModuleResult =
-  | { readonly status: 'ready'; readonly module: ArchiveSceneModule }
-  | { readonly status: 'failed'; readonly error: unknown };
 
 const FOCUS_POINT = 62;
 const FOCUS_INPUT_GUARD_MS = 50;
@@ -18,7 +14,7 @@ const STATION_SNAP_POINTS = [0.325, 0.855];
 
 type ArchiveScene = {
   setProgress: (progress: number, immediate?: boolean) => void;
-  setExitProgress: (progress: number) => void;
+  setExitProgress: (progress: number, immediate?: boolean) => void;
   setRenderingPaused: (isPaused: boolean) => void;
   destroy: () => void;
 };
@@ -38,9 +34,9 @@ export default function AboutExperience() {
     const focusReadingQuery = document.getElementById('focusReading');
     const microprismCanvasQuery = document.getElementById('microprismCanvas') as HTMLCanvasElement | null;
     const viewfinderImageQuery = document.querySelector<HTMLImageElement>('.obscura-image');
-    const imageWrapQuery = document.querySelector<HTMLElement>('.obscura-image-wrap');
     const archiveCanvasQuery = document.getElementById('archiveCanvas') as HTMLCanvasElement | null;
     const focusGuideQuery = document.getElementById('focusGuide');
+    const storyQuery = document.querySelector<HTMLElement>('.obscura-story');
     const afterwordQuery = document.querySelector<HTMLElement>('.obscura-afterword');
     const exitQuery = document.querySelector<HTMLElement>('.obscura-exit');
     const exitStageQuery = document.querySelector<HTMLElement>('.obscura-exit-stage');
@@ -50,9 +46,9 @@ export default function AboutExperience() {
       !focusReadingQuery ||
       !microprismCanvasQuery ||
       !viewfinderImageQuery ||
-      !imageWrapQuery ||
       !archiveCanvasQuery ||
       !focusGuideQuery ||
+      !storyQuery ||
       !afterwordQuery ||
       !exitQuery ||
       !exitStageQuery
@@ -64,20 +60,24 @@ export default function AboutExperience() {
     const focusReading: HTMLElement = focusReadingQuery;
     const microprismCanvas: HTMLCanvasElement = microprismCanvasQuery;
     const viewfinderImage: HTMLImageElement = viewfinderImageQuery;
-    const imageWrap: HTMLElement = imageWrapQuery;
     const archiveCanvas: HTMLCanvasElement = archiveCanvasQuery;
     const focusGuide: HTMLElement = focusGuideQuery;
+    const story: HTMLElement = storyQuery;
     const afterword: HTMLElement = afterwordQuery;
     const exit: HTMLElement = exitQuery;
     const exitStage: HTMLElement = exitStageQuery;
-    // 對焦層含全屏 blur/backdrop-filter，進入 3D 後直接 display:none 移出渲染樹（像素與 visibility:hidden 相同，但省合成）。
-    const hud: HTMLElement | null = page.querySelector('.obscura-hud');
+    const exitLinks = afterword.querySelectorAll('a');
+    const stations = Array.from(story.querySelectorAll<HTMLElement>('.obscura-panel'));
+    const listeners = new AbortController();
+    const archiveLoad = new AbortController();
+    const { signal } = listeners;
+    const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const hidesCoordinates = window.matchMedia('(max-width: 767px), (hover: none) and (pointer: coarse)');
 
     let focusFrame: number | null = null;
-    let focusTransitionTimer: number | null = null;
     let focusInputGuardUntil = 0;
     let prismFrame: number | null = null;
-    let archivePauseFrame: number | null = null;
+    let resizeFrame: number | null = null;
     let prismSceneCanvas: HTMLCanvasElement | null = null;
     let prismError = 1;
     let currentFocusValue = 8;
@@ -85,164 +85,133 @@ export default function AboutExperience() {
     let archiveProgress = 0;
     let archiveExitProgress = 0;
     let archiveScene: ArchiveScene | null = null;
-    let archiveModulePromise: Promise<ArchiveSceneModuleResult> | null = null;
-    let archiveLoadPromise: Promise<ArchiveScene | null> | null = null;
-    let archivePreloadTimer: number | null = null;
-    let archiveLoadGeneration = 0;
+    let archiveModules: Promise<[typeof import('gsap'), typeof import('gsap/ScrollTrigger'), ArchiveSceneModule] | null> | null = null;
+    let motionContext: GsapContext | null = null;
+    let storyTrigger: ScrollTriggerInstance | null = null;
+    let exitTrigger: ScrollTriggerInstance | null = null;
     let isExperienceUnlocked = false;
-    let isFocusTransitionActive = false;
-    let isStoryViewActive = false;
-    let isStaticFallback = false;
     let isExitSettled = false;
-    let afterwordLayout: { left: number; top: number; width: number; height: number } | null = null;
-    const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
-    let gsap: GsapInstance | null = null;
-    let ScrollTrigger: ScrollTriggerInstance | null = null;
-    let media: GsapMatchMedia | null = null;
-    let motionCancelled = false;
-
-    function setAutoAlpha(target: Element | string, value: number) {
-      if (gsap) {
-        gsap.set(target, { autoAlpha: value });
-        return;
-      }
-      const elements =
-        typeof target === 'string'
-          ? Array.from(document.querySelectorAll<HTMLElement>(target))
-          : [target as HTMLElement];
-      for (const element of elements) {
-        element.style.opacity = String(value);
-        element.style.visibility = value <= 0 ? 'hidden' : 'visible';
-      }
-    }
-
-    function refreshTriggers() {
-      if (ScrollTrigger) ScrollTrigger.refresh();
-    }
-
-    function finishFocusTransition() {
-      focusTransitionTimer = null;
-      focusInputGuardUntil = 0;
-      isFocusTransitionActive = false;
-      removeFocusScrollListeners();
-      if (focusPointerId === null) removeFocusPointerListeners();
-    }
+    let measuredViewport = '';
+    let cancelCoordinateLookup: (() => void) | undefined;
 
     function resetAfterwordProjection() {
       isExitSettled = false;
       afterword.classList.remove('is-projecting', 'is-projection-interactive', 'is-exit-settled');
       afterword.style.removeProperty('opacity');
       afterword.style.removeProperty('transform');
+      archiveCanvas.style.removeProperty('opacity');
     }
 
     function projectAfterword(frame: ExitPageFrame) {
       const { left, top, width, height, opacity, progress } = frame;
-      if (isExitSettled && progress < 0.995) resetAfterwordProjection();
-      if (isExitSettled) return;
       if (opacity <= 0 || progress <= 0) {
         resetAfterwordProjection();
-        if (isStoryViewActive) setAutoAlpha(archiveCanvas, 1);
         return;
       }
 
-      if (!afterwordLayout) {
-        const bounds = afterword.getBoundingClientRect();
-        afterwordLayout = {
-          left: bounds.left,
-          top: bounds.top,
-          width: bounds.width,
-          height: bounds.height
-        };
-      }
-      const scaleX = width / afterwordLayout.width;
-      const scaleY = height / afterwordLayout.height;
-      afterword.classList.add('is-projecting');
-      afterword.classList.toggle('is-projection-interactive', progress >= 0.99);
-      afterword.style.opacity = String(opacity);
-      afterword.style.transform = `translate3d(${left - afterwordLayout.left}px, ${top - afterwordLayout.top}px, 0) scale(${scaleX}, ${scaleY})`;
-      const rawCanvasReveal = Math.max(0, Math.min(1, (progress - 0.99) / 0.01));
-      const canvasReveal = rawCanvasReveal * rawCanvasReveal * (3 - 2 * rawCanvasReveal);
-      setAutoAlpha(archiveCanvas, 1 - canvasReveal);
-      if (progress >= 0.999 && opacity >= 0.999) {
+      if (progress >= 0.995 && archiveExitProgress >= 0.995) {
+        if (isExitSettled) return;
+        resetAfterwordProjection();
         isExitSettled = true;
         afterword.classList.add('is-exit-settled');
-        afterword.style.opacity = '1';
-        afterword.style.transform = 'none';
+        archiveCanvas.style.opacity = '0';
         archiveScene?.setRenderingPaused(true);
+        return;
       }
+      if (isExitSettled) resetAfterwordProjection();
+      const bounds = exitStage.getBoundingClientRect();
+      afterword.classList.add('is-projecting');
+      afterword.classList.toggle('is-projection-interactive', opacity === 1 && width >= bounds.width * 0.9);
+      afterword.style.opacity = String(opacity);
+      afterword.style.transform = `translate3d(${left - bounds.left}px, ${top - bounds.top}px, 0) scale(${width / bounds.width}, ${height / bounds.height})`;
+      const reveal = Math.max(0, Math.min(1, (progress - 0.99) / 0.005));
+      archiveCanvas.style.opacity = String(1 - reveal * reveal * (3 - 2 * reveal));
     }
 
-    function getArchiveModule() {
-      if (archiveModulePromise) return archiveModulePromise;
-      archiveModulePromise = import('@/lib/archive_scene').then(
-        (module) => ({ status: 'ready', module } as const),
-        (error: unknown) => ({ status: 'failed', error } as const)
-      );
-      return archiveModulePromise;
-    }
-
-    function preloadArchiveModule() {
-      archivePreloadTimer = null;
-      if (isStaticFallback || prefersReducedMotion.matches) return;
-      void getArchiveModule();
-    }
-
-    function loadArchiveScene() {
-      if (isStaticFallback || prefersReducedMotion.matches) return Promise.resolve(null);
-      if (archiveLoadPromise) return archiveLoadPromise;
-      const loadGeneration = archiveLoadGeneration;
-      archiveLoadPromise = getArchiveModule()
-        .then((result) => {
-          if (result.status === 'failed') throw result.error;
-          return result.module.createArchiveScene(archiveCanvas, projectAfterword);
-        })
-        .then((scene) => {
-          const loadedScene = scene as ArchiveScene;
-          if (motionCancelled || isStaticFallback || loadGeneration !== archiveLoadGeneration) {
-            loadedScene.destroy();
-            return null;
-          }
-          archiveScene = loadedScene;
-          page.classList.add('is-archive-3d');
-          page.classList.remove('is-archive-preparing');
-          archiveScene?.setProgress(archiveProgress, page.classList.contains('reduced-motion'));
-          archiveScene?.setExitProgress(archiveExitProgress);
-          setStoryViewActive(isStoryViewActive);
-          // DOM 備援切換為 3D 後高度會縮短，下一幀重新量測固定捲動區間。
-          window.requestAnimationFrame(() => refreshTriggers());
-          return archiveScene;
-        })
+    function preloadArchiveModules() {
+      archiveModules ??= Promise.all([import('gsap'), import('gsap/ScrollTrigger'), import('@/lib/archive_scene')])
         .catch((error) => {
-          if (motionCancelled || loadGeneration !== archiveLoadGeneration) return null;
-          console.error('Unable to initialize the archive scene.', error);
-          showDomFallback();
+          if (!archiveLoad.signal.aborted) console.error('Unable to load the archive modules.', error);
           return null;
         });
-      return archiveLoadPromise;
+      return archiveModules;
+    }
+
+    async function loadArchiveScene() {
+      try {
+        const modules = await preloadArchiveModules();
+        if (!modules || archiveLoad.signal.aborted) return;
+        const [{ gsap }, { ScrollTrigger }, { createArchiveScene }] = modules;
+        const scene = await createArchiveScene(archiveCanvas, projectAfterword, archiveLoad.signal) as ArchiveScene | null;
+        if (!scene) return;
+        if (archiveLoad.signal.aborted || story.getBoundingClientRect().top < window.innerHeight * 0.75) {
+          scene.destroy();
+          return;
+        }
+        archiveScene = scene;
+        gsap.registerPlugin(ScrollTrigger);
+        page.classList.add('is-archive-3d');
+        motionContext = gsap.context(() => {
+          storyTrigger = ScrollTrigger.create({
+            trigger: story,
+            start: 'top top',
+            end: '+=540%',
+            pin: true,
+            snap: {
+              snapTo: snapToNearestStation,
+              delay: 0.08,
+              duration: { min: 0.2, max: 0.55 },
+              ease: 'power2.out',
+              inertia: false
+            },
+            onUpdate: ({ progress }) => updateStoryProgress(progress)
+          });
+          exitTrigger = ScrollTrigger.create({
+            trigger: exit,
+            start: 'top top',
+            endTrigger: exitStage,
+            end: 'top top',
+            onUpdate: ({ progress }) => updateExitProgress(progress)
+          });
+        }, page);
+        ScrollTrigger.refresh();
+        measuredViewport = viewportSize();
+        updateStoryProgress(storyTrigger?.progress ?? 0);
+        updateExitProgress(exitTrigger?.progress ?? 0);
+      } catch (error) {
+        if (archiveLoad.signal.aborted) return;
+        console.error('Unable to initialize the archive scene.', error);
+        showDomFallback();
+      }
     }
 
     function showDomFallback() {
-      isStaticFallback = true;
-      media?.revert();
-      applyReducedMotion();
-    }
-
-    function destroyArchiveScene() {
+      if (archiveLoad.signal.aborted) return;
+      const stationMidpoint = (STATION_SNAP_POINTS[0] + STATION_SNAP_POINTS[1]) / 2;
+      const readingPosition = archiveExitProgress > 0 ? exitStage
+        : archiveProgress > 0 ? stations[archiveProgress < stationMidpoint ? 0 : 1]
+        : undefined;
+      archiveLoad.abort();
+      motionContext?.revert();
       archiveScene?.destroy();
-      archiveScene = null;
+      motionContext = archiveScene = storyTrigger = exitTrigger = null;
+      resetAfterwordProjection();
+      page.classList.remove('is-archive-3d', 'is-in-story');
+      readingPosition?.scrollIntoView({ block: readingPosition === exitStage ? 'start' : 'center', behavior: 'instant' });
     }
 
-    function setArchiveProgress(progress: number, immediate = false) {
+    function updateStoryProgress(progress: number) {
       archiveProgress = progress;
-      page.classList.toggle('is-in-story', progress > 0.04);
-      if (progress > 0.01) loadArchiveScene();
-      archiveScene?.setProgress(progress, immediate);
+      page.classList.toggle('is-in-story', progress > 0);
+      archiveScene?.setRenderingPaused(progress === 0 || isExitSettled);
+      archiveScene?.setProgress(progress, progress === 0);
+      if (progress === 0) resetAfterwordProjection();
     }
 
-    function setArchiveExitProgress(progress: number) {
+    function updateExitProgress(progress: number, immediate = false) {
       archiveExitProgress = progress;
-      if (progress < 0.995) archiveScene?.setRenderingPaused(false);
-      archiveScene?.setExitProgress(progress);
+      if (isExitSettled && progress < 0.995 && archiveProgress > 0) archiveScene?.setRenderingPaused(false);
+      archiveScene?.setExitProgress(progress, immediate);
     }
 
     function focusDistanceValue(value: number) {
@@ -271,7 +240,7 @@ export default function AboutExperience() {
       if (isExperienceUnlocked) return;
       const bounds = microprismCanvas.getBoundingClientRect();
       const size = Math.round(bounds.width);
-      if (!size || !viewfinderImage.complete) return;
+      if (!size || !viewfinderImage.naturalWidth) return;
 
       const pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
       const renderedSize = size * pixelRatio;
@@ -346,32 +315,20 @@ export default function AboutExperience() {
     function unlockExperience() {
       if (isExperienceUnlocked) return;
       isExperienceUnlocked = true;
-      isFocusTransitionActive = true;
       focusInputGuardUntil = performance.now() + FOCUS_INPUT_GUARD_MS;
-      if (!isStaticFallback && !prefersReducedMotion.matches) page.classList.add('is-archive-preparing');
-      document.documentElement.classList.remove('is-focus-locked');
-      document.body.classList.remove('is-focus-locked');
+      setFocusLock(false);
       page.classList.add('is-unlocked');
       focusGuide.textContent = ABOUT_FOCUS_CONTENT.lockedPrompt;
-      page.removeEventListener('pointerdown', handlePointerDown);
       if (prismFrame !== null) window.cancelAnimationFrame(prismFrame);
       prismFrame = null;
       prismSceneCanvas = null;
       microprismCanvas.width = 0;
       microprismCanvas.height = 0;
-      // 對焦完成後立即準備 3D 場景，避免使用者開始滑動時入口照片尚未載入。
-      loadArchiveScene();
-      if (gsap) {
-        focusTransitionTimer = window.setTimeout(finishFocusTransition, FOCUS_INPUT_GUARD_MS);
-        gsap.fromTo('.obscura-flash', { autoAlpha: 0.95 }, {
-          autoAlpha: 0,
-          duration: 0.55,
-          ease: 'power2.out'
-        });
-      } else {
-        setAutoAlpha('.obscura-flash', 0);
-        finishFocusTransition();
-      }
+      page.querySelector('.obscura-flash')?.animate([{ opacity: 0.95 }, { opacity: 0 }], {
+        duration: 550,
+        easing: 'ease-out'
+      });
+      void loadArchiveScene();
     }
 
     function applyFocus(value: number) {
@@ -412,7 +369,8 @@ export default function AboutExperience() {
     }
 
     function adjustFocus(amount: number) {
-      preloadArchiveModule();
+      if (!amount) return;
+      void preloadArchiveModules();
       const nextValue = currentFocusValue + amount * focusSensitivity(currentFocusValue);
       const crossesFocus = (currentFocusValue - FOCUS_POINT) * (nextValue - FOCUS_POINT) <= 0;
       if (crossesFocus || Math.abs(nextValue - FOCUS_POINT) <= 1.1) {
@@ -429,43 +387,20 @@ export default function AboutExperience() {
       return Math.abs(nearest - progress) <= 0.055 ? nearest : progress;
     }
 
-    function setStoryViewActive(isActive: boolean) {
-      // 3D canvas 不可放在 timeline 的時間 0 使用 .set()：GSAP 建立時間軸時會立即
-      // 套用零時刻狀態，導致使用者尚未捲動，載入完成的 canvas 就蓋掉對焦畫面。
-      // 改由 ScrollTrigger 的進出事件切換，讓初始、進入故事及返回頂部都有明確狀態。
-      isStoryViewActive = isActive;
-      if (isActive) {
-        if (archivePauseFrame !== null) window.cancelAnimationFrame(archivePauseFrame);
-        archivePauseFrame = null;
-        archiveScene?.setRenderingPaused(false);
-      } else if (archiveScene && archivePauseFrame === null) {
-        // Allow the newly created renderer to present before pausing its hidden scene.
-        archivePauseFrame = window.requestAnimationFrame(() => {
-          archivePauseFrame = window.requestAnimationFrame(() => {
-            archivePauseFrame = null;
-            if (!isStoryViewActive) archiveScene?.setRenderingPaused(true);
-          });
-        });
+    function setFocusLock(locked: boolean) {
+      document.documentElement.classList.toggle('is-focus-locked', locked);
+      document.body.classList.toggle('is-focus-locked', locked);
+      for (const link of exitLinks) {
+        if (locked) link.tabIndex = -1;
+        else link.removeAttribute('tabindex');
       }
-      const showArchive = isActive && archiveScene !== null;
-      setAutoAlpha(archiveCanvas, showArchive ? 1 : 0);
-      setAutoAlpha(imageWrap, showArchive ? 0 : 1);
-      if (showArchive) {
-        imageWrap.style.display = 'none';
-        if (hud) hud.style.display = 'none';
-      } else {
-        imageWrap.style.display = '';
-        // HUD 解鎖後由 CSS 保持隱藏；僅未解鎖返回頂部時才恢復，避免重啟 backdrop-filter。
-        if (!isExperienceUnlocked && hud) hud.style.display = '';
-      }
-      if (!isActive) resetAfterwordProjection();
     }
 
     function updateVisitorCoordinate() {
       const coordinate = page.querySelector('.obscura-coordinate-top');
-      if (!coordinate) return;
+      if (!coordinate || signal.aborted || prefersReducedMotion.matches || hidesCoordinates.matches) return;
       coordinate.textContent = 'LOCATING...';
-      fetch('https://ipwho.is/')
+      fetch('https://ipwho.is/', { signal })
         .then((response) => response.json())
         .then((location) => {
           if (!location.success || typeof location.latitude !== 'number' || typeof location.longitude !== 'number') {
@@ -475,20 +410,26 @@ export default function AboutExperience() {
           const longitude = `${Math.abs(location.longitude).toFixed(2)}${location.longitude >= 0 ? ' E' : ' W'}`;
           coordinate.textContent = `${latitude} / ${longitude}`;
         })
-        .catch(() => { coordinate.textContent = ABOUT_FOCUS_CONTENT.coordinateFallback; });
+        .catch(() => {
+          if (!signal.aborted) coordinate.textContent = ABOUT_FOCUS_CONTENT.coordinateFallback;
+        });
+    }
+
+    function queueVisitorCoordinate() {
+      if (window.requestIdleCallback) {
+        const id = window.requestIdleCallback(updateVisitorCoordinate, { timeout: 1500 });
+        cancelCoordinateLookup = () => window.cancelIdleCallback(id);
+      } else {
+        const id = window.setTimeout(updateVisitorCoordinate, 0);
+        cancelCoordinateLookup = () => window.clearTimeout(id);
+      }
     }
 
     function handleWheel(event: WheelEvent) {
-      if (isFocusTransitionActive) {
-        if (performance.now() >= focusInputGuardUntil) {
-          finishFocusTransition();
-          return;
-        }
-        event.preventDefault();
-        return;
-      }
-      if (isExperienceUnlocked) return;
+      if (event.defaultPrevented || event.ctrlKey || document.body.classList.contains('menu-open')) return;
+      if (isExperienceUnlocked && performance.now() >= focusInputGuardUntil) return;
       event.preventDefault();
+      if (isExperienceUnlocked) return;
       adjustFocus(event.deltaY * 0.04);
     }
 
@@ -496,7 +437,7 @@ export default function AboutExperience() {
     let lastPointerY: number | null = null;
 
     function handlePointerDown(event: PointerEvent) {
-      if (isExperienceUnlocked || event.pointerType !== 'touch') return;
+      if (isExperienceUnlocked || document.body.classList.contains('menu-open') || event.pointerType !== 'touch') return;
       focusPointerId = event.pointerId;
       lastPointerY = event.clientY;
       page.setPointerCapture(event.pointerId);
@@ -506,7 +447,7 @@ export default function AboutExperience() {
       if (event.pointerId !== focusPointerId || lastPointerY === null) return;
       event.preventDefault();
       // 對焦可在一個 gesture 中完成，但同一手勢的剩餘移動不能交回瀏覽器捲動。
-      if (isExperienceUnlocked) return;
+      if (isExperienceUnlocked || document.body.classList.contains('menu-open')) return;
       const movement = lastPointerY - event.clientY;
       adjustFocus(movement * 0.18);
       lastPointerY = event.clientY;
@@ -517,36 +458,55 @@ export default function AboutExperience() {
       if (page.hasPointerCapture(event.pointerId)) page.releasePointerCapture(event.pointerId);
       focusPointerId = null;
       lastPointerY = null;
-      if (isExperienceUnlocked && !isFocusTransitionActive) removeFocusPointerListeners();
     }
 
     function handleKeydown(event: KeyboardEvent) {
-      if (isExperienceUnlocked || !['ArrowDown', 'PageDown', ' ', 'ArrowUp'].includes(event.key)) return;
+      if (isExperienceUnlocked || event.defaultPrevented || event.ctrlKey || event.metaKey ||
+        document.body.classList.contains('menu-open') ||
+        !['ArrowDown', 'PageDown', ' ', 'ArrowUp', 'PageUp'].includes(event.key)) return;
+      if (event.key === ' ' && event.target instanceof HTMLElement &&
+        event.target.closest('button, a, input, select, textarea, [contenteditable], [role="button"]')) return;
       event.preventDefault();
-      const direction = event.key === 'ArrowUp' ? -1 : 1;
-      adjustFocus(direction * 4);
+      const direction = event.key === 'ArrowUp' || event.key === 'PageUp' ? -1 : 1;
+      adjustFocus(direction * 20);
     }
 
-    function removeFocusScrollListeners() {
-      window.removeEventListener('wheel', handleWheel);
-      window.removeEventListener('keydown', handleKeydown);
-    }
-
-    function removeFocusPointerListeners() {
-      page.removeEventListener('pointermove', handlePointerMove);
-      page.removeEventListener('pointerup', handlePointerEnd);
-      page.removeEventListener('pointercancel', handlePointerEnd);
+    function viewportSize() {
+      return `${archiveCanvas.clientWidth}×${archiveCanvas.clientHeight}`;
     }
 
     function handleResize() {
-      afterwordLayout = null;
+      if (storyTrigger && exitTrigger && measuredViewport !== viewportSize() && resizeFrame === null) {
+        const storyProgress = archiveProgress;
+        const exitProgress = archiveExitProgress;
+        const offsetPastExit = Math.max(0, window.scrollY - exitTrigger.end);
+        const heroProgress = window.scrollY / Math.max(1, storyTrigger.start);
+        resizeFrame = window.requestAnimationFrame(() => {
+          resizeFrame = null;
+          if (!storyTrigger || !exitTrigger) return;
+          measuredViewport = viewportSize();
+          storyTrigger.refresh();
+          exitTrigger.refresh();
+          const y = exitProgress > 0
+            ? exitTrigger.start + exitProgress * (exitTrigger.end - exitTrigger.start) + offsetPastExit
+            : storyProgress > 0
+              ? storyTrigger.start + storyProgress * (storyTrigger.end - storyTrigger.start)
+              : storyTrigger.start * heroProgress;
+          window.scrollTo({ top: y, behavior: 'instant' });
+          storyTrigger.update();
+          exitTrigger.update();
+        });
+      }
       if (isExperienceUnlocked) return;
       prismSceneCanvas = null;
       scheduleMicroprism(prismError);
     }
 
     function handlePageHide(event: PageTransitionEvent) {
-      if (!event.persisted) destroyArchiveScene();
+      if (!event.persisted) {
+        archiveLoad.abort();
+        archiveScene?.destroy();
+      }
     }
 
     function handleContextLost(event: Event) {
@@ -554,181 +514,70 @@ export default function AboutExperience() {
       showDomFallback();
     }
 
-    function handleViewfinderLoad() {
-      renderMicroprism();
+    function handleAfterwordFocus(event: FocusEvent) {
+      if (!archiveScene || isExitSettled || !(event.target instanceof HTMLAnchorElement) ||
+        !event.target.matches(':focus-visible')) return;
+      // Tab uses the real exit links, which may still be projected into the tunnel.
+      exitStage.scrollIntoView({ block: 'start', behavior: 'instant' });
+      storyTrigger?.update();
+      exitTrigger?.update();
+      updateExitProgress(1, true);
+      event.target.scrollIntoView({ block: 'nearest', behavior: 'instant' });
     }
 
-    document.documentElement.classList.add('is-focus-locked');
-    document.body.classList.add('is-focus-locked');
+    function clearFocusStyles() {
+      page.style.removeProperty('--focus');
+      page.style.removeProperty('--focus-error');
+      page.style.removeProperty('--split-offset');
+    }
+
+    function handleMotionChange(event: MediaQueryListEvent) {
+      if (!event.matches) return;
+      isExperienceUnlocked = true;
+      cancelCoordinateLookup?.();
+      setFocusLock(false);
+      if (focusFrame !== null) window.cancelAnimationFrame(focusFrame);
+      page.classList.remove('is-focus-active');
+      clearFocusStyles();
+      showDomFallback();
+    }
+
+    if (prefersReducedMotion.matches) return;
+    page.classList.add('is-focus-active');
+    setFocusLock(true);
     window.scrollTo(0, 0);
-    const runVisitorCoordinate = () => {
-      const requestIdle = window.requestIdleCallback;
-      if (requestIdle) {
-        requestIdle(updateVisitorCoordinate, { timeout: 1500 });
-      } else {
-        globalThis.setTimeout(updateVisitorCoordinate, 0);
-      }
-    };
-    if (document.readyState === 'complete') runVisitorCoordinate();
-    else window.addEventListener('load', runVisitorCoordinate, { once: true });
-
-    if (viewfinderImage.complete) renderMicroprism();
-    else viewfinderImage.addEventListener('load', handleViewfinderLoad, { once: true });
-    window.addEventListener('resize', handleResize);
-    window.addEventListener('pagehide', handlePageHide);
-    archiveCanvas.addEventListener('webglcontextlost', handleContextLost);
-    window.addEventListener('wheel', handleWheel, { passive: false });
-    page.addEventListener('pointerdown', handlePointerDown, { passive: true });
-    page.addEventListener('pointermove', handlePointerMove, { passive: false });
-    page.addEventListener('pointerup', handlePointerEnd, { passive: true });
-    page.addEventListener('pointercancel', handlePointerEnd, { passive: true });
-    window.addEventListener('keydown', handleKeydown);
-
-    setFocus(8);
-
-    function applyReducedMotion() {
-      isStaticFallback = true;
-      archiveLoadGeneration += 1;
-      if (archivePreloadTimer !== null) window.clearTimeout(archivePreloadTimer);
-      archivePreloadTimer = null;
-      archiveModulePromise = null;
-      archiveLoadPromise = null;
-      destroyArchiveScene();
-      page.classList.remove('is-archive-preparing', 'is-archive-3d', 'is-in-story');
-      setStoryViewActive(false);
-      page.classList.add('reduced-motion');
-      setFocus(FOCUS_POINT);
-      page.style.setProperty('--story-defocus', '0.7');
+    applyFocus(8);
+    if (!hidesCoordinates.matches) {
+      if (document.readyState === 'complete') queueVisitorCoordinate();
+      else window.addEventListener('load', queueVisitorCoordinate, { once: true, signal });
     }
-
-    function clearReducedMotion() {
-      page.classList.remove('reduced-motion');
-      page.style.removeProperty('--story-defocus');
-    }
-
-    function setupMotionTimelines(g: GsapInstance, mm: GsapMatchMedia) {
-      mm.add('(prefers-reduced-motion: no-preference)', () => {
-        isStaticFallback = false;
-        clearReducedMotion();
-        if (archiveModulePromise === null && archivePreloadTimer === null) {
-          archivePreloadTimer = window.setTimeout(preloadArchiveModule, 400);
-        }
-        // 每次媒體條件建立或重建動畫時，都先保證頁首仍由對焦畫面接管。
-        setStoryViewActive(false);
-        const progression = g.timeline({
-          scrollTrigger: {
-            trigger: '.obscura-story',
-            start: 'top top',
-            end: '+=540%',
-            pin: true,
-            // ScrollTrigger 只提供原始目標進度，實際相機速度由 3D 場景的阻尼曲線控制。
-            // 避免這裡再次加入 scrub 秒數，否則兩層延遲會讓觸控板操作顯得黏滯。
-            scrub: true,
-            snap: {
-              snapTo: snapToNearestStation,
-              delay: 0.08,
-              duration: { min: 0.2, max: 0.55 },
-              ease: 'power2.out',
-              inertia: false
-            },
-            onEnter: () => setStoryViewActive(true),
-            onEnterBack: () => setStoryViewActive(true),
-            onLeaveBack: () => setStoryViewActive(false),
-            onUpdate: ({ progress }) => setArchiveProgress(progress)
-          }
-        });
-
-        progression
-          .addLabel('enter-frame', 0)
-          .to('.obscura-intro', { autoAlpha: 0, y: -24, ease: 'none', duration: 0.05 }, 0)
-          .to('.obscura-hud', { opacity: 0, ease: 'none', duration: 0.05 }, 0);
-
-        const exitState = { progress: 0 };
-        const exitTimeline = g.timeline({
-          scrollTrigger: {
-            trigger: '.obscura-exit',
-            start: 'top top',
-            // 出口區塊保留一個 large viewport 舞台；其餘實際可捲動距離就是動畫範圍。
-            end: () => `+=${Math.max(1, exit.offsetHeight - exitStage.offsetHeight)}`,
-            scrub: true,
-            invalidateOnRefresh: true,
-            onLeave: () => setArchiveExitProgress(1)
-          }
-        });
-
-        // Three.js 回傳實體紙面的螢幕投影，真正的 DOM 頁面從遠處一路貼合該範圍。
-        // 相機靠近到滿版時 transform 自然回到原始版面，因此不需要切換第二套排版。
-        exitTimeline
-          .to(exitState, {
-            progress: 1,
-            duration: 1,
-            ease: 'none',
-            onUpdate: () => setArchiveExitProgress(exitState.progress)
-          }, 0);
-
-        if (isExperienceUnlocked) {
-          page.classList.add('is-archive-preparing');
-          void loadArchiveScene();
-        }
-      });
-
-      mm.add('(prefers-reduced-motion: reduce)', () => {
-        applyReducedMotion();
-        return clearReducedMotion;
-      });
-    }
-
-    async function initMotion() {
-      // Reduced-motion 使用者完全不下載 GSAP：直接套用靜態對焦狀態。
-      if (prefersReducedMotion.matches) {
-        applyReducedMotion();
-        return;
-      }
-      try {
-        const [{ gsap: gsapModule }, { ScrollTrigger: STModule }] = await Promise.all([
-          import('gsap'),
-          import('gsap/ScrollTrigger')
-        ]);
-        if (motionCancelled) return;
-        gsap = gsapModule;
-        ScrollTrigger = STModule;
-        gsap.registerPlugin(STModule);
-        const mm = gsap.matchMedia();
-        media = mm;
-        if (motionCancelled) return;
-        setupMotionTimelines(gsapModule, mm);
-        refreshTriggers();
-        setStoryViewActive(isStoryViewActive);
-      } catch {
-        applyReducedMotion();
-      }
-    }
-
-    void initMotion();
+    if (!viewfinderImage.complete) viewfinderImage.addEventListener('load', renderMicroprism, { once: true, signal });
+    prefersReducedMotion.addEventListener('change', handleMotionChange, { signal });
+    window.addEventListener('resize', handleResize, { signal });
+    window.addEventListener('pagehide', handlePageHide, { signal });
+    archiveCanvas.addEventListener('webglcontextlost', handleContextLost, { signal });
+    afterword.addEventListener('focusin', handleAfterwordFocus, { signal });
+    window.addEventListener('wheel', handleWheel, { passive: false, signal });
+    page.addEventListener('pointerdown', handlePointerDown, { passive: true, signal });
+    page.addEventListener('pointermove', handlePointerMove, { passive: false, signal });
+    page.addEventListener('pointerup', handlePointerEnd, { passive: true, signal });
+    page.addEventListener('pointercancel', handlePointerEnd, { passive: true, signal });
+    window.addEventListener('keydown', handleKeydown, { signal });
 
     return () => {
-      motionCancelled = true;
-      media?.revert();
+      listeners.abort();
+      archiveLoad.abort();
+      motionContext?.revert();
       if (focusFrame !== null) window.cancelAnimationFrame(focusFrame);
-      if (focusTransitionTimer !== null) window.clearTimeout(focusTransitionTimer);
       if (prismFrame !== null) window.cancelAnimationFrame(prismFrame);
-      if (archivePauseFrame !== null) window.cancelAnimationFrame(archivePauseFrame);
-      if (archivePreloadTimer !== null) window.clearTimeout(archivePreloadTimer);
-      window.removeEventListener('load', runVisitorCoordinate);
-      viewfinderImage.removeEventListener('load', handleViewfinderLoad);
-      window.removeEventListener('resize', handleResize);
-      window.removeEventListener('pagehide', handlePageHide);
-      archiveCanvas.removeEventListener('webglcontextlost', handleContextLost);
-      window.removeEventListener('wheel', handleWheel);
-      page.removeEventListener('pointerdown', handlePointerDown);
-      page.removeEventListener('pointermove', handlePointerMove);
-      page.removeEventListener('pointerup', handlePointerEnd);
-      page.removeEventListener('pointercancel', handlePointerEnd);
-      window.removeEventListener('keydown', handleKeydown);
-      destroyArchiveScene();
-      page.classList.remove('is-archive-preparing');
-      document.documentElement.classList.remove('is-focus-locked');
-      document.body.classList.remove('is-focus-locked');
+      if (resizeFrame !== null) window.cancelAnimationFrame(resizeFrame);
+      cancelCoordinateLookup?.();
+      archiveScene?.destroy();
+      resetAfterwordProjection();
+      clearFocusStyles();
+      focusGuide.textContent = ABOUT_FOCUS_CONTENT.prompt;
+      page.classList.remove('is-focus-active', 'is-focused', 'is-unlocked', 'is-archive-3d', 'is-in-story');
+      setFocusLock(false);
     };
   }, []);
 

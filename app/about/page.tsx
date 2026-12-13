@@ -61,16 +61,10 @@ export default function AboutPage() {
         <div className="obscura-intro">
           <p className="obscura-eyebrow">{ABOUT_FOCUS_CONTENT.eyebrow}</p>
           <h1>{ABOUT_FOCUS_CONTENT.title}</h1>
-          <p className="obscura-prompt" id="focusGuide">{ABOUT_FOCUS_CONTENT.prompt}</p>
-        </div>
-
-        <div className="obscura-mobile-entry" aria-hidden="true">
-          <p>{ABOUT_FOCUS_CONTENT.eyebrow}</p>
-          <h1>{ABOUT_FOCUS_CONTENT.title}</h1>
-          <div className="obscura-mobile-entry-footer">
-            <span>SET 2.0m</span>
-            <span>{ABOUT_FOCUS_CONTENT.prompt}</span>
-          </div>
+          <p className="obscura-prompt">
+            <span className="obscura-focus-target" aria-hidden="true">SET 2.0m</span>
+            <span id="focusGuide" role="status">{ABOUT_FOCUS_CONTENT.prompt}</span>
+          </p>
         </div>
 
         <div className="obscura-flash" aria-hidden="true" />

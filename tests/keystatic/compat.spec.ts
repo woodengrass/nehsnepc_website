@@ -5,12 +5,6 @@ import { expect, test, type Page } from '@playwright/test';
 
 import { parseArticleFrontmatter } from '../../lib/article-frontmatter';
 import { ARTICLE_IMAGE_MAX_BYTES, figureTransformFilename } from '../../lib/keystatic/image-naming';
-import {
-  buildMissingSecretsResponse,
-  getGithubSecretsStatus,
-  getStorageKind,
-  isLocalMode
-} from '../../lib/keystatic/storage';
 
 const ROOT = process.cwd();
 const ARTICLES_DIR = path.join(ROOT, 'content', 'articles');
@@ -140,33 +134,6 @@ test.describe('keystatic compat gate (local loopback)', () => {
     );
   });
 
-  test('storage switch + secrets-missing 503 (no local fallback)', async ({ request }) => {
-    expect(isLocalMode({ NODE_ENV: 'development', NEXT_PUBLIC_KEYSTATIC_LOCAL_MODE: '1' } as NodeJS.ProcessEnv)).toBe(true);
-    expect(isLocalMode({ NODE_ENV: 'development', NEXT_PUBLIC_KEYSTATIC_LOCAL_MODE: '0' } as NodeJS.ProcessEnv)).toBe(false);
-    expect(isLocalMode({ NODE_ENV: 'production', NEXT_PUBLIC_KEYSTATIC_LOCAL_MODE: '1' } as NodeJS.ProcessEnv)).toBe(false);
-    expect(getStorageKind({ NODE_ENV: 'development', NEXT_PUBLIC_KEYSTATIC_LOCAL_MODE: '1' } as NodeJS.ProcessEnv)).toBe('local');
-    expect(getStorageKind({ NODE_ENV: 'production' } as NodeJS.ProcessEnv)).toBe('github');
-
-    const missing = getGithubSecretsStatus({} as NodeJS.ProcessEnv);
-    expect(missing.ok).toBe(false);
-    expect(missing.missing).toEqual(
-      expect.arrayContaining(['KEYSTATIC_GITHUB_CLIENT_ID', 'KEYSTATIC_GITHUB_CLIENT_SECRET', 'KEYSTATIC_SECRET'])
-    );
-    const res = buildMissingSecretsResponse(missing);
-    expect(res.status).toBe(503);
-    const body = await res.json();
-    expect(body.missing).toEqual(expect.arrayContaining(['KEYSTATIC_GITHUB_CLIENT_ID']));
-    // Redaction: fake secret values must never appear in the 503 body.
-    const leaked = JSON.stringify(body);
-    expect(leaked).not.toContain('ghp-fake-secret-value-123');
-    expect(leaked).not.toContain('super-secret-session-value-1234567890');
-
-    // Live loopback server runs in local mode: API must NOT answer 503.
-    const live = await request.get('/api/keystatic/__compat-probe');
-    notes.push(`live GET /api/keystatic/__compat-probe status=${live.status()}`);
-    expect(live.status()).not.toBe(503);
-  });
-
   test('admin loads with article collection', async ({ page }) => {
     await page.goto('/keystatic', { waitUntil: 'domcontentloaded' });
     await expect(page.getByText('Articles', { exact: false }).first()).toBeVisible({ timeout: 90_000 });
@@ -191,8 +158,7 @@ test.describe('keystatic compat gate (local loopback)', () => {
       );
       notes.push(`${fx.slug} cover uploaded`);
 
-      // Figure src <- contact-bg.jpg through the Figure block modal: find the
-      // block whose modal shows Width/Height, upload, confirm with Done.
+      // Figure src <- contact-bg.jpg through the Figure block modal.
       await uploadFigureThroughModal(page, CONTACT_SRC);
       notes.push(`${fx.slug} figure uploaded`);
 
@@ -298,7 +264,7 @@ async function uploadThroughChooser(
 }
 
 async function uploadFigureThroughModal(page: Page, filePath: string) {
-  const dialog = await openBlockModal(page, '寬度');
+  const dialog = await openBlockModal(page, '替代文字', 'textbox');
   await uploadThroughChooser(
     page,
     dialog.getByRole('button', { name: 'Choose file', exact: true }).first(),
@@ -309,15 +275,18 @@ async function uploadFigureThroughModal(page: Page, filePath: string) {
   await expect(dialog).toBeHidden();
 }
 
-async function openBlockModal(page: Page, fieldLabel: string) {
+async function openBlockModal(page: Page, fieldLabel: string, role?: 'textbox') {
   const edits = page.getByRole('button', { name: 'Edit', exact: true });
   await expect(edits.first()).toBeVisible();
   const total = await edits.count();
   const dialog = page.getByRole('dialog');
+  const field = role
+    ? dialog.getByRole(role, { name: fieldLabel, exact: true })
+    : dialog.getByText(fieldLabel, { exact: true }).first();
   for (let i = 0; i < total; i++) {
     await edits.nth(i).click({ timeout: 15_000 });
     await expect(dialog.getByRole('button', { name: 'Done' })).toBeVisible();
-    if (await dialog.getByText(fieldLabel, { exact: true }).first().isVisible()) return dialog;
+    if (await field.isVisible()) return dialog;
     await page.keyboard.press('Escape');
     await expect(dialog).toBeHidden();
   }

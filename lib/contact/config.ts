@@ -7,6 +7,8 @@
 // `{ available: false }` and never throw, so builds stay green before the
 // provider key is provisioned.
 
+export const CONTACT_EMAIL = 'contact@nehsnepc.com';
+
 /** Fixed hCaptcha provider sitekey for the contact form. */
 export const HCAPTCHA_SITEKEY = "50b2fe65-b00b-4b9e-ad62-3ba471098be2";
 

@@ -21,7 +21,7 @@ jobs:
   check:
     name: Project checks
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -34,3 +34,32 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm check
+      - name: Accepted appearance
+        id: golden
+        run: bash scripts/test_golden.sh
+      - name: Upload screenshot differences
+        if: failure() && steps.golden.outcome == 'failure'
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: visual-differences
+          path: test-results/golden/
+
+  spec-guard:
+    name: Golden reference changes
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if ! git diff --quiet "$BASE"...HEAD -- tests/golden/; then
+            if [[ -z "$(git log --format=%B -1 --grep='^Spec-change:' "$BASE"..HEAD)" ]]; then
+              echo "::error::golden references changed without a Spec-change: line"
+              exit 1
+            fi
+          fi

@@ -36,10 +36,11 @@ export default function Callout({ type = 'note', title, children }: CalloutProps
       <p
         className={`
           mb-[0.7rem]
-          text-[0.64rem]
+          text-sm
+          font-semibold
           uppercase
-          tracking-[0.14em]
-          text-[var(--color-muted)]
+          tracking-[0.1em]
+          text-[var(--color-text)]
         `}
       >
         {title ?? CALLOUT_LABELS[type]}

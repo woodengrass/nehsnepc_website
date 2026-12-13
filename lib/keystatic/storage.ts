@@ -9,14 +9,8 @@
  * before the Keystatic handler is constructed.
  */
 
-export type StorageKind = 'local' | 'github';
-
 export function isLocalMode(env: NodeJS.ProcessEnv = process.env): boolean {
   return env.NODE_ENV === 'development' && env.NEXT_PUBLIC_KEYSTATIC_LOCAL_MODE === '1';
-}
-
-export function getStorageKind(env: NodeJS.ProcessEnv = process.env): StorageKind {
-  return isLocalMode(env) ? 'local' : 'github';
 }
 
 export function getGithubRepo(env: NodeJS.ProcessEnv = process.env): string {
@@ -74,12 +68,6 @@ export function getGithubSecretsStatus(env: NodeJS.ProcessEnv = process.env): Gi
 
 /** Branch prefix for Keystatic-created preview branches (`preview/<github-username>` by convention). */
 export const PREVIEW_BRANCH_PREFIX = 'preview/' as const;
-
-/** Storage config for server-side use (API route, Node scripts, unit tests). */
-export function getStorageConfig(env: NodeJS.ProcessEnv = process.env): { kind: 'local' } | { kind: 'github'; repo: `${string}/${string}`; branchPrefix: typeof PREVIEW_BRANCH_PREFIX } {
-  if (isLocalMode(env)) return { kind: 'local' };
-  return githubStorage(getGithubRepo(env));
-}
 
 /**
  * GitHub storage object with a safe repo fallback (never throws on missing env).
@@ -181,11 +169,6 @@ export function isPreviewEnv(env: NodeJS.ProcessEnv = process.env): boolean {
   return env.VERCEL_ENV === 'preview';
 }
 
-/** Only GET/HEAD are safe to redirect; anything else must get a JSON failure. */
-export function isSafeMethod(method: string): boolean {
-  return method === 'GET' || method === 'HEAD';
-}
-
 /**
  * Derive the normalized request origin for the equality check. Prefer the
  * `Origin` header when present (browser POSTs carry it), then `Referer`,
@@ -222,12 +205,19 @@ export function getGithubGateFailure(
   env: NodeJS.ProcessEnv = process.env
 ): Response | null {
   if (isPreviewEnv(env)) return buildPreviewDisabledResponse();
+  const failure = getGithubConfigurationFailure(env);
+  if (failure) return failure;
+  const canonical = getCanonicalOrigin(env);
+  if (!originsEquivalent(getRequestOrigin(request), canonical)) return buildOriginMismatchResponse();
+  return null;
+}
+
+/** Check the GitHub configuration shared by the editor page and API. */
+export function getGithubConfigurationFailure(env: NodeJS.ProcessEnv = process.env): Response | null {
   const status = getGithubSecretsStatus(env);
   if (!status.ok) return buildMissingSecretsResponse(status);
   if (getGithubRepo(env) !== EXPECTED_GITHUB_REPO) return buildRepoMismatchResponse();
   if (!isCanonicalOriginConfigured(env)) return buildOriginNotConfiguredResponse();
-  const canonical = getCanonicalOrigin(env);
-  if (!originsEquivalent(getRequestOrigin(request), canonical)) return buildOriginMismatchResponse();
   return null;
 }
 

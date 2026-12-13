@@ -2,9 +2,12 @@
 
 import dynamic from 'next/dynamic';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { CONTACT_EMAIL } from '@/lib/contact/config';
 import type { ShootRequestDismissalState } from './ShootRequestModal';
 
-const EMAIL = 'contact@nehsnepc.com';
+const INSTAGRAM_HANDLE = 'nehs_nepc';
+const INSTAGRAM_URL = `https://instagram.com/${INSTAGRAM_HANDLE}`;
+const CHANNEL_LINK = 'inline-flex min-h-11 items-center border-b border-[var(--color-line)] text-[clamp(0.8rem,1.2vw,1rem)] tracking-[0.08em] text-[rgba(10,10,10,0.82)] transition-[color,border-color] duration-[260ms] ease-[cubic-bezier(0.22,1,0.36,1)] hover:border-[var(--color-text)] hover:text-[var(--color-text)] motion-reduce:transition-none';
 
 const ShootRequestModal = dynamic(() => import('./ShootRequestModal'), { ssr: false });
 const ShootRequestForm = dynamic(() => import('./ShootRequestForm'), { ssr: false });
@@ -25,7 +28,7 @@ export default function ContactPage() {
     cancelPendingRef.current = null;
     cancel?.();
   }, []);
-  const [emailLabel, setEmailLabel] = useState(EMAIL);
+  const [emailLabel, setEmailLabel] = useState<string>(CONTACT_EMAIL);
   const contactBodyRef = useRef<HTMLDivElement>(null);
   const socialBodyRef = useRef<HTMLDivElement>(null);
   const shootTriggerRef = useRef<HTMLButtonElement>(null);
@@ -67,12 +70,12 @@ export default function ContactPage() {
 
   const copyEmail = async () => {
     try {
-      await navigator.clipboard.writeText(EMAIL);
+      await navigator.clipboard.writeText(CONTACT_EMAIL);
       setEmailLabel('copied');
       if (copyTimerRef.current !== undefined) clearTimeout(copyTimerRef.current);
-      copyTimerRef.current = window.setTimeout(() => setEmailLabel(EMAIL), 1800);
+      copyTimerRef.current = window.setTimeout(() => setEmailLabel(CONTACT_EMAIL), 1800);
     } catch {
-      window.location.href = `mailto:${EMAIL}`;
+      window.location.href = `mailto:${CONTACT_EMAIL}`;
     }
   };
 
@@ -119,13 +122,11 @@ export default function ContactPage() {
         data-contact-page
         className={`
           grid
-          h-svh
           grid-cols-[58%_42%]
+          min-h-svh
           bg-[var(--color-bg)]
           min-[768px]:max-[980px]:grid-cols-[64%_36%]
           max-[767px]:block
-          max-[767px]:h-auto
-          max-[767px]:min-h-svh
         `}
       >
         <div
@@ -133,19 +134,15 @@ export default function ContactPage() {
             relative
             z-2
             flex
-            h-svh
+            min-h-svh
             flex-col
-            overflow-hidden
             border-r
             border-[var(--color-line)]
             px-[var(--page-pad)]
             pt-[clamp(3.5rem,7vh,5rem)]
             pb-8
             max-[767px]:block
-            max-[767px]:h-auto
-            max-[767px]:min-h-svh
             max-[767px]:w-full
-            max-[767px]:overflow-visible
             max-[767px]:border-r-0
             max-[767px]:pt-[calc(var(--header-height)+0.5rem)]
             max-[767px]:pb-12
@@ -217,17 +214,26 @@ export default function ContactPage() {
             <span
               className={`
                 max-[980px]:hidden
+                [@media(scripting:none)]:hidden
               `}
             >
               點擊列項展開，接拍將開啟申請表
             </span>
           </div>
 
+          <noscript>
+            <p className="space-y-2 py-6">
+              <a className={CHANNEL_LINK} href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>
+              <br />
+              <a className={CHANNEL_LINK} href={INSTAGRAM_URL} target="_blank" rel="noopener">@{INSTAGRAM_HANDLE}</a>
+            </p>
+          </noscript>
           <div
             className={`
               mt-auto
               flex-none
               max-[767px]:mt-10
+              [@media(scripting:none)]:hidden
             `}
           >
             <div
@@ -320,26 +326,13 @@ export default function ContactPage() {
                 <>
                   <button
                     id="copyEmail"
-                    className={`
-                      border-b
-                      border-[var(--color-line)]
-                      pb-[0.35rem]
-                      text-[clamp(0.8rem,1.2vw,1rem)]
-                      tracking-[0.08em]
-                      text-[rgba(10,10,10,0.82)]
-                      transition-[color,border-color]
-                      duration-[260ms]
-                      ease-[cubic-bezier(0.22,1,0.36,1)]
-                      hover:border-[var(--color-text)]
-                      hover:text-[var(--color-text)]
-                      motion-reduce:transition-none
-                    `}
+                    className={CHANNEL_LINK}
                     onClick={copyEmail}
                   >
                     {emailLabel}
                   </button>
                   <span className="sr-only" aria-live="polite">
-                    {emailLabel === EMAIL ? '' : '已複製 Email 地址'}
+                    {emailLabel === CONTACT_EMAIL ? '' : '已複製 Email 地址'}
                   </span>
                 </>,
                 contactBodyRef
@@ -523,25 +516,12 @@ export default function ContactPage() {
               {renderAccordionBody(
                 'social',
                 <a
-                  href="https://instagram.com/nehs_nepc"
+                  href={INSTAGRAM_URL}
                   target="_blank"
                   rel="noopener"
-                  className={`
-                    border-b
-                    border-[var(--color-line)]
-                    pb-[0.35rem]
-                    text-[clamp(0.8rem,1.2vw,1rem)]
-                    tracking-[0.08em]
-                    text-[rgba(10,10,10,0.82)]
-                    transition-[color,border-color]
-                    duration-[260ms]
-                    ease-[cubic-bezier(0.22,1,0.36,1)]
-                    hover:border-[var(--color-text)]
-                    hover:text-[var(--color-text)]
-                    motion-reduce:transition-none
-                  `}
+                  className={CHANNEL_LINK}
                 >
-                  @nehs_nepc
+                  @{INSTAGRAM_HANDLE}
                 </a>,
                 socialBodyRef
               )}
@@ -552,10 +532,11 @@ export default function ContactPage() {
         <div
           className={`
             relative
-            h-svh
+            min-h-svh
             overflow-hidden
             bg-[#101d2b]
             max-[767px]:h-[58svh]
+            max-[767px]:min-h-0
             max-[767px]:w-full
             max-[767px]:border-t
             max-[767px]:border-[var(--color-line)]

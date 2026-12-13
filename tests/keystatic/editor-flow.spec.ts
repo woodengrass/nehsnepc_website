@@ -1,4 +1,4 @@
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
@@ -16,24 +16,31 @@ const ARTICLES_DIR = path.join(ROOT, 'content', 'articles');
 const EVIDENCE_DIR = path.join(ROOT, '.agent', 'evidence', 'admin-workflow');
 const SLUG = `editor-flow-verify-${randomUUID()}`;
 const FILE = path.join(ARTICLES_DIR, `${SLUG}.mdx`);
+const IMAGE_DIR = path.join(ROOT, 'assets', 'articles', SLUG);
+const IMAGE_NAME = 'figure.webp';
 const KEYBOARD_TITLE = 'Editor Flow Keyboard Probe Title';
 const FIGURE_ALT = '鍵盤流程探測用圖片描述文字';
 
 function fixtureBody(title: string): string {
-  return `---\ntitle: '${title}'\ndescription: 'Fixture for keyboard, mobile, and component editor checks.'\ndate: '2026-09-30'\ncategory: basic\ntags: ['editor-flow']\ndraft: true\nauthor: 'NEHS 攝影社'\n---\n\n## Component section\n\n<Figure src="/images/generated/hero-1280.webp" alt="${FIGURE_ALT}" caption="探測圖說" width={800} height={600} />\n\n<Callout type="note" title="探測提示">\n鍵盤流程探測用提示內容。\n</Callout>\n\n<Model3D src="/models/opt/probe.glb" alt="探測模型描述文字" poster="/images/generated/hero-1280.webp" caption="探測模型" />\n`;
+  return `---\ntitle: '${title}'\ndescription: 'Fixture for keyboard, mobile, and component editor checks.'\ndate: '2026-09-30'\ncategory: basic\ntags: ['editor-flow']\ndraft: true\nauthor: 'NEHS 攝影社'\n---\n\n## Component section\n\n<Figure src="/images/generated/articles/${SLUG}/${IMAGE_NAME}" alt="${FIGURE_ALT}" caption="探測圖說" width={800} height={600} />\n\n<Callout type="note" title="探測提示">\n鍵盤流程探測用提示內容。\n</Callout>\n\n<Model3D src="/models/opt/probe.glb" alt="探測模型描述文字" poster="/images/generated/hero-1280.webp" caption="探測模型" />\n`;
 }
 
 test.describe('editor flow: components + keyboard + mobile', () => {
   let ownsFixture = false;
+  let ownsImage = false;
 
   test.beforeAll(async () => {
     mkdirSync(EVIDENCE_DIR, { recursive: true });
+    mkdirSync(IMAGE_DIR);
+    ownsImage = true;
+    copyFileSync(path.join(ROOT, 'public', 'images', 'generated', 'hero-1280.webp'), path.join(IMAGE_DIR, IMAGE_NAME));
     writeFileSync(FILE, fixtureBody('Editor Flow Verify Fixture'), { encoding: 'utf8', flag: 'wx' });
     ownsFixture = true;
   });
 
   test.afterAll(async () => {
     if (ownsFixture) rmSync(FILE, { force: true });
+    if (ownsImage) rmSync(IMAGE_DIR, { recursive: true, force: true });
   });
 
   test('Figure, Callout and Model3D open their editor fields', async ({ page }, info) => {
@@ -45,7 +52,7 @@ test.describe('editor flow: components + keyboard + mobile', () => {
     const snapshotPath = path.join(EVIDENCE_DIR, 'flow-a11y-entry.json');
     writeFileSync(snapshotPath, `${JSON.stringify({ url: page.url(), snapshot }, null, 2)}\n`, 'utf8');
     await info.attach('entry accessibility snapshot', { path: snapshotPath, contentType: 'application/json' });
-    await expectModalWith(page, '寬度');
+    await expectModalWith(page, '替代文字');
     await expectModalWith(page, '類型');
     await expectModalWith(page, '模型路徑');
   });
@@ -61,6 +68,8 @@ test.describe('editor flow: components + keyboard + mobile', () => {
       }
     });
     expect(existsSync(file)).toBe(false);
+    const duplicateImages = path.join(ROOT, 'assets', 'articles', slug);
+    expect(existsSync(duplicateImages)).toBe(false);
     try {
       await page.goto(`/keystatic/collection/articles/create?duplicate=${SLUG}`);
       const titleInput = page.getByRole('textbox', { name: '標題' });
@@ -78,6 +87,7 @@ test.describe('editor flow: components + keyboard + mobile', () => {
       expect(mutations).toHaveLength(1);
     } finally {
       rmSync(file, { force: true });
+      rmSync(duplicateImages, { recursive: true, force: true });
     }
   });
 

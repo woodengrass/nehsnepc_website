@@ -30,6 +30,7 @@ test('Article queries sort, filter and relate fixture articles', async () => {
     const slugs = (items: { slug: string }[]) => items.map(({ slug }) => slug);
     assert.deepEqual(slugs(getAllArticles(true)), ['first-topic', 'next-topic', 'starting-point', 'last-basic']);
     assert.deepEqual(slugs(getAllArticles(false)), ['first-topic', 'next-topic', 'last-basic']);
+    assert.equal(Object.hasOwn(getAllArticles(false)[0], 'content'), false);
     const article = getArticle('starting-point');
     assert.equal(article?.slug, 'starting-point');
     assert.equal(article.category, 'basic');

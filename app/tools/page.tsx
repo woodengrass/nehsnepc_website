@@ -50,6 +50,8 @@ const DESC_AVAILABLE = `
   group-hover:text-[rgba(17,17,17,0.66)]
 `;
 
+const IMAGE_SIZES = 'auto, (width < 767px) 100vw, (width < 980px) 50vw, 33vw';
+
 export default function ToolsPage() {
   return (
     <main className={`
@@ -152,7 +154,6 @@ export default function ToolsPage() {
           uppercase
           max-[767px]:mt-[1.4rem]
         `}
-        role="status"
       >
         <span>Utility index / 工具索引</span>
         <span>{String(TOOLS.length).padStart(2, '0')} modules</span>
@@ -207,12 +208,12 @@ export default function ToolsPage() {
                   <source
                     type="image/avif"
                     srcSet={tool.imageAvifSrcSet}
-                    sizes={tool.imageSizes}
+                    sizes={IMAGE_SIZES}
                   />
                   <source
                     type="image/webp"
                     srcSet={tool.imageWebpSrcSet}
-                    sizes={tool.imageSizes}
+                    sizes={IMAGE_SIZES}
                   />
                   <img
                     className={`

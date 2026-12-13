@@ -68,7 +68,8 @@ function rateLimited(response: Response): boolean {
 export async function fetchCommittedMdx(
   slug: string,
   branch: string,
-  timeoutMs: number = PREVIEW_GITHUB_TIMEOUT_MS
+  timeoutMs: number = PREVIEW_GITHUB_TIMEOUT_MS,
+  signal?: AbortSignal
 ): Promise<{ raw: string; ext: 'mdx' | 'md' }> {
   if (!PREVIEW_SLUG_RE.test(slug)) {
     throw new PreviewFetchError(
@@ -83,7 +84,7 @@ export async function fetchCommittedMdx(
   for (const ext of ['mdx', 'md'] as const) {
     const { status, body } = await fetchWithTimeout<string | boolean>(
       contentsUrl(slug, ext, branch),
-      { headers: { Accept: 'application/vnd.github.raw' } },
+      { headers: { Accept: 'application/vnd.github.raw' }, signal },
       (response) => response.ok ? response.text() : isRateLimitResponse(response),
       timeoutMs
     );
@@ -165,7 +166,8 @@ function overBudget(response: Response): boolean {
 export async function fetchCommittedImageOriginal(
   rel: string,
   branch: string,
-  timeoutMs: number = PREVIEW_GITHUB_TIMEOUT_MS
+  timeoutMs: number = PREVIEW_GITHUB_TIMEOUT_MS,
+  signal?: AbortSignal
 ): Promise<{ objectUrl: string; byteSize: number }> {
   if (!isSafeOriginalRel(rel)) {
     throw new PreviewFetchError('not-found', `圖片路徑「${rel}」格式不正確，無法讀取原始檔案。`);
@@ -182,7 +184,7 @@ export async function fetchCommittedImageOriginal(
     try {
       result = await fetchWithTimeout(
         url,
-        { headers: url.includes('api.github.com') ? { Accept: 'application/vnd.github.raw' } : {} },
+        { headers: url.includes('api.github.com') ? { Accept: 'application/vnd.github.raw' } : {}, signal },
         async (response) => {
           if (!response.ok) return isRateLimitResponse(response);
           return overBudget(response) ? null : response.blob();
@@ -190,6 +192,7 @@ export async function fetchCommittedImageOriginal(
         timeoutMs
       );
     } catch {
+      signal?.throwIfAborted();
       // The other host may still answer after a connection or body failure.
       continue;
     }

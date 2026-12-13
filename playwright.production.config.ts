@@ -34,6 +34,16 @@ export default defineConfig({
     reuseExistingServer: false,
     timeout: 120_000,
     stdout: 'pipe',
-    stderr: 'pipe'
+    stderr: 'pipe',
+    // Exercise the editor bundle without real app credentials or a GitHub request.
+    env: {
+      VERCEL_ENV: 'production',
+      KEYSTATIC_GITHUB_CLIENT_ID: 'fake-client-id',
+      KEYSTATIC_GITHUB_CLIENT_SECRET: 'fake-client-secret-1234567890',
+      KEYSTATIC_SECRET: 'fake-session-secret-12345678901234',
+      NEXT_PUBLIC_KEYSTATIC_GITHUB_APP_SLUG: 'fake-github-app',
+      KEYSTATIC_GITHUB_REPO: 'woodengrass/nehsnepc_website',
+      KEYSTATIC_PRODUCTION_ORIGIN: `https://127.0.0.1:${PORT}`
+    }
   }
 });

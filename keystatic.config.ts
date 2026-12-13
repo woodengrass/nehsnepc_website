@@ -3,6 +3,10 @@ import { collection, config, fields } from '@keystatic/core';
 import { block, wrapper } from '@keystatic/core/content-components';
 
 import EditorFigurePreview from './components/mdx/EditorFigurePreview';
+import {
+  ARTICLE_GENERATED_PREFIX, ARTICLE_SOURCE_ROOT, CATEGORIES, IMAGE_EXTS,
+  MAX_ARTICLE_IMAGE_BYTES, MIN_ALT_LENGTH, hasImageExtension
+} from './lib/article-settings';
 import { figureTransformFilename } from './lib/keystatic/image-naming';
 import { EXPECTED_GITHUB_REPO, githubStorage } from './lib/keystatic/storage';
 
@@ -38,39 +42,63 @@ const storage = isLocalAdmin ? ({ kind: 'local' } as const) : githubStorage(EXPE
 // - Figure blocks preview through the client-safe `EditorFigurePreview`
 //   (in-memory blob before save, raw serialized src after); public rendering
 //   uses the server-only `Figure` with manifest srcsets.
-// - Collection `previewUrl` uses Keystatic's documented string option with the
-//   `{slug}` placeholder only (`'/tutorial/{slug}'`): the editor offers a
-//   preview link to the current published route for navigation fidelity.
-//   Unsaved/local edits are NOT rendered there — public pages stay
-//   filesystem-built (`lib/content.ts`), so the preview points at the last
-//   successful build, not at draft content.
+const imageStorage = { directory: ARTICLE_SOURCE_ROOT, publicPath: ARTICLE_GENERATED_PREFIX };
+const imageRequirements = `支援 ${IMAGE_EXTS.join('、')}，最多 ${MAX_ARTICLE_IMAGE_BYTES / 1024 ** 2} MiB。`;
+const altPattern = `\\s*\\S[\\s\\S]{${MIN_ALT_LENGTH - 2},}\\S\\s*`;
+const altError = `請用至少 ${MIN_ALT_LENGTH} 個字描述圖片內容。`;
+
+function articleImage(options: { label: string; description: string; required: boolean; transformFilename?: (name: string) => string }) {
+  const { required, description, ...rest } = options;
+  const field = fields.image<boolean>({
+    ...imageStorage,
+    ...rest,
+    description: `${description}${imageRequirements}`,
+    validation: { isRequired: required }
+  });
+  function fileError(value: ReturnType<typeof field.parse>) {
+    if (!value) return undefined;
+    if (!hasImageExtension(value.filename)) return imageRequirements;
+    if (value.data.byteLength === 0) return '圖片不可為空檔案。';
+    if (value.data.byteLength > MAX_ARTICLE_IMAGE_BYTES) return `圖片超過大小限制。${imageRequirements}`;
+  }
+  return {
+    ...field,
+    Input(props: Parameters<typeof field.Input>[0]) {
+      const message = fileError(props.value);
+      return createElement('div', null,
+        createElement(field.Input, props),
+        message ? createElement('p', { role: 'alert' }, message) : null
+      );
+    },
+    validate(value: Parameters<typeof field.validate>[0]) {
+      const message = fileError(value);
+      if (message) throw new Error(message);
+      return field.validate(value);
+    }
+  };
+}
 
 const FigureBlock = block({
   label: 'Figure',
   ContentView: ({ value }) =>
     createElement(EditorFigurePreview, { src: value.src, alt: value.alt, caption: value.caption }),
   schema: {
-    src: fields.image({
+    src: articleImage({
       label: '圖片',
       description: '透過上傳選擇內文圖片；儲存後寫入版本化來源並序列化為 managed 路徑。',
-      directory: 'assets/articles',
-      publicPath: '/images/generated/articles/',
+      required: true,
       transformFilename: figureTransformFilename
     }),
     alt: fields.text({
       label: '替代文字',
-      description: '必填；請用至少 4 個字描述圖片內容，供螢幕閱讀器使用。',
-      validation: { isRequired: true }
+      description: `必填；${altError}供螢幕閱讀器使用。`,
+      validation: { isRequired: true, pattern: { regex: new RegExp(`^${altPattern}$`), message: altError } }
     }),
     caption: fields.text({ label: '圖說', description: '選填；顯示於圖片下方的說明文字。' }),
-    width: fields.integer({
-      label: '寬度',
-      description: '必填正整數（像素）；須與高度成對填寫，減少版面位移。'
-    }),
-    height: fields.integer({
-      label: '高度',
-      description: '必填正整數（像素）；須與寬度成對填寫，減少版面位移。'
-    })
+    // Accept existing blocks without exposing the obsolete controls or writing
+    // their values back on the next save.
+    width: fields.empty(),
+    height: fields.empty()
   }
 });
 
@@ -101,8 +129,8 @@ const Model3DBlock = block({
     }),
     alt: fields.text({
       label: '替代文字',
-      description: '必填；請用至少 4 個字描述模型內容。',
-      validation: { isRequired: true }
+      description: `必填；請用至少 ${MIN_ALT_LENGTH} 個字描述模型內容。`,
+      validation: { isRequired: true, pattern: { regex: new RegExp(`^${altPattern}$`), message: `請描述模型內容（至少 ${MIN_ALT_LENGTH} 個字）。` } }
     }),
     poster: fields.text({
       label: '預覽圖路徑',
@@ -132,8 +160,7 @@ export default config({
       path: 'content/articles/*',
       slugField: 'title',
       format: { contentField: 'content' },
-      // Supported collection preview: navigates to the current published route.
-      previewUrl: '/tutorial/{slug}',
+      previewUrl: isLocalAdmin ? '/tutorial/{slug}' : '/preview?slug={slug}&branch={branch}',
       schema: {
         title: fields.slug({
           name: {
@@ -160,27 +187,23 @@ export default config({
         category: fields.select({
           label: '分類',
           description: '三選一；決定文章所屬版面與網址分類。',
-          options: [
-            { label: '基礎攝影', value: 'basic' },
-            { label: '主題攝影', value: 'topic' },
-            { label: '社團動態', value: 'news' }
-          ],
-          defaultValue: 'basic'
+          options: CATEGORIES.map(({ label, id }) => ({ label, value: id })),
+          defaultValue: CATEGORIES[0].id
         }),
         tags: fields.array(fields.text({ label: '標籤' }), {
           label: '標籤',
           description: '選填；請勿留首尾空白，同一篇文章內勿重複。',
           itemLabel: (props) => props.value ?? '標籤'
         }),
-        cover: fields.image({
+        cover: articleImage({
           label: '封面圖',
           description: '選填；須與封面替代文字成對出現，上傳後寫入版本化來源。',
-          directory: 'assets/articles',
-          publicPath: '/images/generated/articles/'
+          required: false
         }),
         coverAlt: fields.text({
           label: '封面替代文字',
-          description: '選填；須與封面圖成對出現，至少 4 個字，描述封面內容。'
+          description: `選填；須與封面圖成對出現。${altError}`,
+          validation: { pattern: { regex: new RegExp(`^(?:${altPattern})?$`), message: altError } }
         }),
         draft: fields.checkbox({
           label: '草稿',
@@ -219,8 +242,7 @@ export default config({
             divider: true,
             codeBlock: true,
             image: {
-              directory: 'assets/articles',
-              publicPath: '/images/generated/articles/',
+              ...imageStorage,
               transformFilename: figureTransformFilename
             }
           }

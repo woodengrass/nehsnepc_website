@@ -69,11 +69,18 @@ test.describe('preview version lock', () => {
     for (const name of ['Figure', 'Callout', 'Model3D']) {
       expect(index).toContain(name);
     }
-    expect(readSource('lib/preview/pipeline.ts')).toContain("'Figure', 'Callout', 'Model3D', 'a'");
+    expect(readSource('lib/preview/pipeline.ts')).toContain("'Figure', 'Callout', 'Model3D', 'a', 'table'");
   });
 });
 
 test.describe('preview parse parity: server vs client', () => {
+  test('warns about a misspelled draft flag and a forbidden per-article license', () => {
+    const raw = '---\ntitle: Fixture\ndescription: Fixture\ndate: 2026-02-28\ncategory: basic\ndrafts: true\nlicense: CC0\n---\n';
+    const { warnings } = parsePreviewMdx(raw, 'fixture');
+    expect(warnings.join('\n')).toContain('drafts');
+    expect(warnings.join('\n')).toContain('CC BY-SA 4.0');
+  });
+
   const articles = getAllArticles(true);
   test('committed articles exist for the parity battery', () => {
     expect(articles.length).toBeGreaterThan(0);

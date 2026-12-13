@@ -4,25 +4,31 @@ import { useRef, useState } from 'react';
 
 import {
   DEFAULT_CAMERA,
+  FLASH_MAX,
+  FLASH_MIN,
   ND_PRESETS,
   TARGET_MAX,
   TARGET_MIN,
   VALUE_SETS,
   ambientEv,
   ambientStops,
-  clampTarget,
   compensate,
+  customFlashPower,
   estimatedPower,
   flashStops,
   formatEditableValue,
   formatPower,
+  formatValue,
   parseDirectValue,
+  parsePositiveNumber,
+  roundEv,
   signed,
   sliderIndex,
   syncCustomFlashPowers,
   totalNdStops,
   type CameraKey,
   type CameraValues,
+  type CompensationLimit,
   type FlashEntry,
   type FlashMode,
   type Locks,
@@ -44,27 +50,69 @@ const CAMERA_PREFIX: Record<CameraKey, string> = {
 };
 
 interface CalculatorState {
-  base: CameraValues;
   baseAmbient: number;
   camera: CameraValues;
   locks: Locks;
   evLocked: boolean;
   target: number;
+  targetMin: number;
+  targetMax: number;
+  limits: CompensationLimit[];
   nds: NdFilter[];
   flashes: FlashEntry[];
 }
 
 function createInitialState(): CalculatorState {
   return {
-    base: { ...DEFAULT_CAMERA },
     baseAmbient: ambientStops(DEFAULT_CAMERA, 0),
     camera: { ...DEFAULT_CAMERA },
     locks: { iso: false, shutter: false, aperture: false, nd: false },
     evLocked: false,
     target: 0,
+    targetMin: TARGET_MIN,
+    targetMax: TARGET_MAX,
+    limits: [],
     nds: [],
     flashes: []
   };
+}
+
+type ExposureChange =
+  | { kind: 'camera'; key: CameraKey; value: number }
+  | { kind: 'nd'; update: (nds: NdFilter[]) => NdFilter[] }
+  | { kind: 'target'; value: number };
+
+function changeExposure(previous: CalculatorState, change: ExposureChange): CalculatorState {
+  let { camera, nds, target, targetMin, targetMax } = previous;
+  const previousNd = totalNdStops(nds);
+  let limits: CompensationLimit[] = [];
+
+  if (change.kind === 'camera') camera = { ...camera, [change.key]: change.value };
+  if (change.kind === 'nd') nds = change.update(nds);
+  if (change.kind === 'target') {
+    target = Math.max(targetMin, Math.min(targetMax, roundEv(change.value)));
+  }
+
+  if (previous.evLocked || change.kind === 'target') {
+    ({ camera, nds, limits } = compensate({
+      camera,
+      nds,
+      locks: previous.locks,
+      target,
+      baseAmbient: previous.baseAmbient,
+      exclude: change.kind === 'camera' ? change.key : change.kind === 'nd' ? 'nd' : undefined,
+    }));
+  } else {
+    target = ambientEv(camera, totalNdStops(nds), previous.baseAmbient);
+    targetMin = Math.min(targetMin, roundEv(target));
+    targetMax = Math.max(targetMax, roundEv(target));
+  }
+
+  const ndTotal = totalNdStops(nds);
+  const flashes = flashStops(previous.camera, previousNd) === flashStops(camera, ndTotal)
+    ? previous.flashes
+    : syncCustomFlashPowers(previous.flashes, camera, ndTotal);
+  return { ...previous, camera, nds, target, targetMin, targetMax, limits, flashes };
 }
 
 interface CommitFieldProps
@@ -111,6 +159,33 @@ function CommitField({ value, onCommit, onKeyDown, fitContent = false, style, ..
   );
 }
 
+function FlashReading({ flash, camera, ndStops }: {
+  flash: FlashEntry;
+  camera: CameraValues;
+  ndStops: number;
+}) {
+  const isEstimate = flash.mode === 'estimate';
+  const result = isEstimate
+    ? estimatedPower(camera, ndStops, flash.gn, flash.distance)
+    : customFlashPower(flash, camera, ndStops);
+  const gap = Math.abs(result.residual);
+  const gapText = roundEv(gap) === 0 ? '不到 0.1' : gap.toFixed(1);
+
+  return (
+    <p className="flash-status" role="status" aria-atomic="true">
+      {isEstimate ? '估算功率' : '目前基準'}
+      <strong>{formatPower(isEstimate ? roundEv(result.power) : flash.power)}</strong>
+      {gap > 1e-9 && (
+        <span className="mt-1 block text-[var(--color-text)]">
+          {result.residual > 0
+            ? `已達全功率，仍不足 ${gapText} EV。`
+            : `已達最低功率，仍過亮 ${gapText} EV。`}
+        </span>
+      )}
+    </p>
+  );
+}
+
 export default function ExposureCalculator() {
   const [state, setState] = useState<CalculatorState>(createInitialState);
   const ndIdRef = useRef(1);
@@ -118,283 +193,78 @@ export default function ExposureCalculator() {
 
   const ndTotal = totalNdStops(state.nds);
   const ambient = ambientEv(state.camera, ndTotal, state.baseAmbient);
-  const targetSlider = Math.round(state.target * 10) / 10;
+  const targetSlider = roundEv(state.target);
+  const gap = roundEv(state.target - ambient);
 
-  const withSyncedFlashes = (
-    prev: CalculatorState,
-    camera: CameraValues,
-    nds: NdFilter[]
-  ): FlashEntry[] =>
-    syncCustomFlashPowers(prev.flashes, camera, totalNdStops(nds));
+  const updateExposure = (change: ExposureChange) =>
+    setState((previous) => changeExposure(previous, change));
 
-  const handleCameraSlider = (key: CameraKey, index: number) => {
-    const value = VALUE_SETS[key][index];
-    if (value === undefined) return;
-    const camera = { ...state.camera, [key]: value };
-    if (state.evLocked) {
-      const compensated = compensate({
-        camera,
-        nds: state.nds,
-        locks: state.locks,
-        target: state.target,
-        baseAmbient: state.baseAmbient,
-        exclude: key
-      });
-      setState({
-        ...state,
-        camera: compensated.camera,
-        nds: compensated.nds,
-        flashes: withSyncedFlashes(
-          state,
-          compensated.camera,
-          compensated.nds
-        )
-      });
-    } else {
-      const target = ambientEv(camera, ndTotal, state.baseAmbient);
-      setState({
-        ...state,
-        camera,
-        target,
-        flashes: withSyncedFlashes(state, camera, state.nds)
-      });
-    }
+  const handleCameraSlider = (key: CameraKey, index: number) =>
+    updateExposure({ kind: 'camera', key, value: VALUE_SETS[key][index] });
+
+  const handleLockToggle = (key: keyof Locks, checked: boolean) =>
+    setState((previous) => ({ ...previous, locks: { ...previous.locks, [key]: checked } }));
+
+  const handleDirectCommit = (key: CameraKey, raw: string, longOnly = false) => {
+    const value = parseDirectValue(key, raw);
+    if (value === null || (longOnly && value <= 1)) return;
+    updateExposure({ kind: 'camera', key, value });
   };
 
-  const handleLockToggle = (key: CameraKey, checked: boolean) => {
-    // 鎖定只改變後續補償對象，顯示值不變。
-    setState({ ...state, locks: { ...state.locks, [key]: checked } });
-  };
+  const handleTarget = (value: number) => updateExposure({ kind: 'target', value });
 
-  const handleDirectCommit = (key: CameraKey, raw: string) => {
-    const parsed = parseDirectValue(key, raw);
-    if (parsed === null) return;
-    const camera = { ...state.camera, [key]: parsed };
-    if (state.evLocked) {
-      const compensated = compensate({
-        camera,
-        nds: state.nds,
-        locks: state.locks,
-        target: state.target,
-        baseAmbient: state.baseAmbient,
-        exclude: key
-      });
-      setState({
-        ...state,
-        camera: compensated.camera,
-        nds: compensated.nds,
-        flashes: withSyncedFlashes(
-          state,
-          compensated.camera,
-          compensated.nds
-        )
-      });
-    } else {
-      const target = ambientEv(camera, ndTotal, state.baseAmbient);
-      setState({
-        ...state,
-        camera,
-        target,
-        flashes: withSyncedFlashes(state, camera, state.nds)
-      });
-    }
-  };
+  const handleTargetStep = (step: number) =>
+    setState((previous) =>
+      changeExposure(previous, { kind: 'target', value: roundEv(previous.target) + step })
+    );
 
-  const handleLongExposureCommit = (raw: string) => {
-    const seconds = Number(raw);
-    if (!Number.isFinite(seconds) || seconds <= 1) return;
-    const camera = { ...state.camera, shutter: seconds };
-    if (state.evLocked) {
-      const compensated = compensate({
-        camera,
-        nds: state.nds,
-        locks: state.locks,
-        target: state.target,
-        baseAmbient: state.baseAmbient,
-        exclude: 'shutter'
-      });
-      setState({
-        ...state,
-        camera: compensated.camera,
-        nds: compensated.nds,
-        flashes: withSyncedFlashes(
-          state,
-          compensated.camera,
-          compensated.nds
-        )
-      });
-    } else {
-      const target = ambientEv(camera, ndTotal, state.baseAmbient);
-      setState({
-        ...state,
-        camera,
-        target,
-        flashes: withSyncedFlashes(state, camera, state.nds)
-      });
-    }
-  };
-
-  const handleTarget = (raw: number) => {
-    const target = clampTarget(raw);
-    const compensated = compensate({
-      camera: state.camera,
-      nds: state.nds,
-      locks: state.locks,
-      target,
-      baseAmbient: state.baseAmbient,
-      exclude: null
-    });
-    setState({
-      ...state,
-      camera: compensated.camera,
-      nds: compensated.nds,
-      target,
-      flashes: withSyncedFlashes(
-        state,
-        compensated.camera,
-        compensated.nds
-      )
-    });
-  };
-
-  const handleLockEv = (checked: boolean) => {
-    setState({
-      ...state,
-      evLocked: checked,
-      target: ambientEv(state.camera, ndTotal, state.baseAmbient)
-    });
-  };
+  const handleLockEv = (checked: boolean) =>
+    setState((previous) => ({ ...previous, evLocked: checked }));
 
   const handleResetBaseline = () => {
-    const base = { ...state.camera };
-    const baseAmbient = ambientStops(base, ndTotal);
-    const flashes = state.flashes.map((flash) => ({
-      ...flash,
-      basePower: flash.power,
-      draftPower: flash.power,
-      baseExposureStops: flashStops(state.camera, ndTotal)
-    }));
-    // 只動內部基準與讀數，相機/ND/閃燈顯示不變。
-    setState({ ...state, base, baseAmbient, target: 0, flashes });
+    setState((previous) => {
+      const ndTotal = totalNdStops(previous.nds);
+      const baseExposureStops = flashStops(previous.camera, ndTotal);
+      return {
+        ...previous,
+        baseAmbient: ambientStops(previous.camera, ndTotal),
+        target: 0,
+        targetMin: TARGET_MIN,
+        targetMax: TARGET_MAX,
+        limits: [],
+        flashes: previous.flashes.map((flash) => ({
+          ...flash,
+          basePower: flash.power,
+          draftPower: flash.power,
+          baseExposureStops,
+        })),
+      };
+    });
   };
 
   const handleAddNd = () => {
-    const nds: NdFilter[] = [
-      ...state.nds,
-      { id: ndIdRef.current++, name: 'ND2', stops: 1 }
-    ];
-    if (state.evLocked) {
-      const compensated = compensate({
-        camera: state.camera,
-        nds,
-        locks: state.locks,
-        target: state.target,
-        baseAmbient: state.baseAmbient,
-        exclude: 'nd'
-      });
-      setState({
-        ...state,
-        nds: compensated.nds,
-        camera: compensated.camera,
-        flashes: withSyncedFlashes(
-          state,
-          compensated.camera,
-          compensated.nds
-        )
-      });
-    } else {
-      const target = ambientEv(state.camera, totalNdStops(nds), state.baseAmbient);
-      setState({
-        ...state,
-        nds,
-        target,
-        flashes: withSyncedFlashes(state, state.camera, nds)
-      });
-    }
-  };
-
-  const handleLockNd = (checked: boolean) => {
-    setState({ ...state, locks: { ...state.locks, nd: checked } });
+    const id = ndIdRef.current++;
+    updateExposure({ kind: 'nd', update: (nds) => [...nds, { id, ...ND_PRESETS[0] }] });
   };
 
   const handleNdSlider = (id: number, index: number) => {
     const preset = ND_PRESETS[index];
-    if (!preset) return;
-    const nds = state.nds.map((filter) =>
-      filter.id === id
-        ? { ...filter, name: preset.name, stops: preset.stops }
-        : filter
-    );
-    if (state.evLocked) {
-      const compensated = compensate({
-        camera: state.camera,
-        nds,
-        locks: state.locks,
-        target: state.target,
-        baseAmbient: state.baseAmbient,
-        exclude: 'nd'
-      });
-      setState({
-        ...state,
-        nds: compensated.nds,
-        camera: compensated.camera,
-        flashes: withSyncedFlashes(
-          state,
-          compensated.camera,
-          compensated.nds
-        )
-      });
-    } else {
-      const target = ambientEv(state.camera, totalNdStops(nds), state.baseAmbient);
-      setState({
-        ...state,
-        nds,
-        target,
-        flashes: withSyncedFlashes(state, state.camera, nds)
-      });
-    }
+    updateExposure({
+      kind: 'nd',
+      update: (nds) => nds.map((filter) => filter.id === id ? { ...filter, ...preset } : filter)
+    });
   };
 
-  const handleRemoveNd = (id: number) => {
-    const nds = state.nds.filter((filter) => filter.id !== id);
-    if (state.evLocked) {
-      const compensated = compensate({
-        camera: state.camera,
-        nds,
-        locks: state.locks,
-        target: state.target,
-        baseAmbient: state.baseAmbient,
-        exclude: 'nd'
-      });
-      setState({
-        ...state,
-        nds: compensated.nds,
-        camera: compensated.camera,
-        flashes: withSyncedFlashes(
-          state,
-          compensated.camera,
-          compensated.nds
-        )
-      });
-    } else {
-      const target = ambientEv(state.camera, totalNdStops(nds), state.baseAmbient);
-      setState({
-        ...state,
-        nds,
-        target,
-        flashes: withSyncedFlashes(state, state.camera, nds)
-      });
-    }
-  };
+  const handleRemoveNd = (id: number) =>
+    updateExposure({ kind: 'nd', update: (nds) => nds.filter((filter) => filter.id !== id) });
 
   const handleAddFlash = () => {
     const power = -2;
-    flashSeqRef.current += 1;
-    const id = flashSeqRef.current;
-    setState({
-      ...state,
+    const id = ++flashSeqRef.current;
+    setState((previous) => ({
+      ...previous,
       flashes: [
-        ...state.flashes,
+        ...previous.flashes,
         {
           id,
           name: `閃燈 ${id}`,
@@ -402,24 +272,24 @@ export default function ExposureCalculator() {
           power,
           draftPower: power,
           basePower: power,
-          baseExposureStops: flashStops(state.camera, ndTotal),
+          baseExposureStops: flashStops(previous.camera, totalNdStops(previous.nds)),
           gn: 60,
           distance: 2
         }
       ]
-    });
+    }));
   };
 
   const updateFlash = (
     id: number,
-    update: (flash: FlashEntry) => FlashEntry
+    update: (flash: FlashEntry, current: CalculatorState) => FlashEntry
   ) => {
-    setState({
-      ...state,
-      flashes: state.flashes.map((flash) =>
-        flash.id === id ? update(flash) : flash
+    setState((previous) => ({
+      ...previous,
+      flashes: previous.flashes.map((flash) =>
+        flash.id === id ? update(flash, previous) : flash
       )
-    });
+    }));
   };
 
   const handleFlashMode = (id: number, mode: FlashMode) => {
@@ -427,36 +297,35 @@ export default function ExposureCalculator() {
   };
 
   const handleRemoveFlash = (id: number) => {
-    setState({
-      ...state,
-      flashes: state.flashes.filter((flash) => flash.id !== id)
-    });
+    setState((previous) => ({
+      ...previous,
+      flashes: previous.flashes.filter((flash) => flash.id !== id)
+    }));
   };
 
   const handleConfirmFlash = (id: number) => {
-    updateFlash(id, (flash) => ({
+    updateFlash(id, (flash, current) => ({
       ...flash,
       power: flash.draftPower,
       basePower: flash.draftPower,
-      baseExposureStops: flashStops(state.camera, ndTotal)
+      baseExposureStops: flashStops(current.camera, totalNdStops(current.nds))
     }));
   };
 
   const handleCalculateFlash = (id: number) => {
-    const flash = state.flashes.find((entry) => entry.id === id);
-    if (!flash) return;
-    const power =
-      Math.round(
-        estimatedPower(state.camera, ndTotal, flash.gn, flash.distance) * 10
-      ) / 10;
-    updateFlash(id, (entry) => ({
-      ...entry,
-      mode: 'custom',
-      power,
-      draftPower: power,
-      basePower: power,
-      baseExposureStops: flashStops(state.camera, ndTotal)
-    }));
+    updateFlash(id, (flash, current) => {
+      const ndTotal = totalNdStops(current.nds);
+      const estimate = estimatedPower(current.camera, ndTotal, flash.gn, flash.distance);
+      const power = roundEv(estimate.power);
+      return {
+        ...flash,
+        mode: 'custom',
+        power,
+        draftPower: power,
+        basePower: power + estimate.residual,
+        baseExposureStops: flashStops(current.camera, ndTotal),
+      };
+    });
   };
 
   return (
@@ -468,6 +337,14 @@ export default function ExposureCalculator() {
         pb-24
         max-[767px]:w-[min(calc(100%-38px),620px)]
         max-[767px]:pt-24
+        [&_button:focus-visible]:outline-2
+        [&_input:focus-visible]:outline-2
+        [&_button:focus-visible]:outline-offset-2
+        [&_input:focus-visible]:outline-offset-2
+        max-[767px]:[&_button]:min-h-11
+        max-[767px]:[&_button]:min-w-11
+        max-[767px]:[&_input[type=range]]:h-11
+        [&_input[type=range]]:min-w-0
       `}
     >
       <header
@@ -523,7 +400,7 @@ export default function ExposureCalculator() {
             border
             border-[var(--color-text)]
             px-4
-            text-[0.62rem]
+            text-[0.8125rem]
             tracking-[0.1em]
             uppercase
             transition-colors
@@ -561,9 +438,10 @@ export default function ExposureCalculator() {
           px-6
           py-6
           text-white
+          [&_button:focus-visible]:outline-white
+          [&_input:focus-visible]:outline-white
           max-[560px]:px-4
         `}
-        aria-live="polite"
       >
         <span
           className={`
@@ -573,7 +451,7 @@ export default function ExposureCalculator() {
             bg-[var(--color-red)]
             px-3
             py-1
-            text-[0.55rem]
+            text-[0.75rem]
             tracking-[0.14em]
             uppercase
           `}
@@ -592,15 +470,15 @@ export default function ExposureCalculator() {
         >
           <span
             className={`
-              text-[0.6rem]
-              tracking-[0.16em]
-              text-white/60
+              text-[0.8125rem]
+              text-white/85
             `}
           >
             目前曝光偏移
           </span>
           <strong
             id="errorReading"
+            aria-live="polite"
             className={`
               text-[clamp(2rem,5vw,3.6rem)]
               leading-none
@@ -613,22 +491,19 @@ export default function ExposureCalculator() {
         <div
           className={`
             grid
-            min-h-[47px]
-            grid-cols-[72px_1fr_82px_68px]
+            grid-cols-[auto_minmax(0,1fr)_auto]
             items-center
             gap-[13px]
-            max-[560px]:grid-cols-[58px_1fr_65px]
             max-[560px]:gap-[9px]
           `}
         >
           <label
             className={`
-              text-[0.68rem]
-              tracking-[0.09em]
+              text-[0.8125rem]
             `}
             htmlFor="targetEv"
           >
-            EV
+            目標 EV
           </label>
           <input
             id="targetEv"
@@ -637,10 +512,11 @@ export default function ExposureCalculator() {
               accent-white
             `}
             type="range"
-            min={TARGET_MIN}
-            max={TARGET_MAX}
+            min={state.targetMin}
+            max={state.targetMax}
             step="0.1"
             value={targetSlider}
+            aria-valuetext={`${signed(targetSlider)} EV`}
             onChange={(event) => handleTarget(Number(event.target.value))}
           />
           <output
@@ -649,40 +525,64 @@ export default function ExposureCalculator() {
               text-right
               text-[1.2rem]
               whitespace-nowrap
-              max-[560px]:col-start-3
             `}
           >
             {`${signed(state.target)} EV`}
           </output>
-          <label
-            className={`
-              justify-self-end
-              text-[0.56rem]
-              tracking-[0.06em]
-              text-white/70
-            `}
-          >
-            <input
-              id="lockEv"
-              className={`
-                accent-white
-              `}
-              type="checkbox"
-              checked={state.evLocked}
-              onChange={(event) => handleLockEv(event.target.checked)}
-            />{' '}
-            保持目標
-          </label>
+          <div className="col-span-3 flex flex-wrap items-center justify-between gap-x-2">
+            <label className="inline-flex min-h-11 items-center gap-2 text-[0.8125rem]">
+              <input
+                id="lockEv"
+                className="accent-white"
+                type="checkbox"
+                checked={state.evLocked}
+                onChange={(event) => handleLockEv(event.target.checked)}
+              />
+              保持目標
+            </label>
+            <div className="flex gap-2">
+              <button
+                className="min-h-11 min-w-11 border border-white/60 px-2 text-[0.8125rem] disabled:opacity-50"
+                type="button"
+                aria-label="減少 0.1 EV"
+                disabled={targetSlider <= state.targetMin}
+                onClick={() => handleTargetStep(-0.1)}
+              >
+                −0.1
+              </button>
+              <button
+                className="min-h-11 min-w-11 border border-white/60 px-2 text-[0.8125rem] disabled:opacity-50"
+                type="button"
+                aria-label="增加 0.1 EV"
+                disabled={targetSlider >= state.targetMax}
+                onClick={() => handleTargetStep(0.1)}
+              >
+                +0.1
+              </button>
+            </div>
+          </div>
         </div>
+        <p id="targetGap" className="text-[0.875rem] leading-relaxed not-empty:mt-2" role="status">
+          {gap !== 0 && (
+            <>
+              {state.limits.length > 0
+                ? state.limits.map(({ key, bound }) =>
+                    `${key === 'nd' ? 'ND 濾鏡' : CAMERA_LABELS[key]}已達${bound === 'min' ? '下限' : '上限'}`
+                  ).join('、')
+                : '目前設定未達目標'}
+              {`；與目標相差 ${Math.abs(gap).toFixed(1)} EV（${gap > 0 ? '曝光不足' : '曝光過多'}）。`}
+            </>
+          )}
+        </p>
         <p
           className={`
             mt-3
             border-t
             border-white/20
             pt-3
-            text-[0.68rem]
+            text-[0.8125rem]
             leading-[1.7]
-            text-white/60
+            text-white/85
           `}
         >
           向右增加曝光，向左減少曝光。開啟「保持目標」後，改變任一參數時會自動補償。
@@ -715,7 +615,8 @@ export default function ExposureCalculator() {
         >
           <span
             className={`
-              text-[0.6rem]
+              shrink-0
+              text-[0.8125rem]
               tracking-[0.14em]
               uppercase
             `}
@@ -724,7 +625,8 @@ export default function ExposureCalculator() {
           </span>
           <span
             className={`
-              text-[0.58rem]
+              text-right
+              text-[0.75rem]
               text-[var(--color-muted)]
             `}
           >
@@ -736,23 +638,30 @@ export default function ExposureCalculator() {
           className={`
             [&_.parameter-row]:grid
             [&_.parameter-row]:min-h-[47px]
-            [&_.parameter-row]:grid-cols-[72px_1fr_82px_68px]
+            [&_.parameter-row]:grid-cols-[72px_minmax(0,1fr)_max-content_68px]
             [&_.parameter-row]:items-center
             [&_.parameter-row]:gap-[13px]
             [&_.parameter-row]:py-3
             [&_.parameter-row+_.parameter-row]:border-t
             [&_.parameter-row+_.parameter-row]:border-[rgba(10,10,10,0.12)]
-            [&_.parameter-row>label:first-child]:text-[0.68rem]
+            [&_.parameter-row>label:first-child]:text-[0.8125rem]
             [&_.parameter-row>label:first-child]:tracking-[0.09em]
             [&_input[type=range]]:w-full
             [&_input[type=range]]:accent-[var(--color-text)]
-            [&_output]:text-right
+            [&_output]:flex
+            [&_output]:items-baseline
+            [&_output]:justify-end
             [&_output]:text-[1.08rem]
             [&_output]:font-semibold
             [&_output]:whitespace-nowrap
+            [&_[data-direct]]:max-w-[clamp(84px,39vw,158px)]
+            [&_.lock]:inline-flex
+            [&_.lock]:min-h-11
+            [&_.lock]:min-w-11
+            [&_.lock]:items-center
+            [&_.lock]:gap-2
             [&_.lock]:justify-self-end
-            [&_.lock]:text-[0.56rem]
-            [&_.lock]:tracking-[0.06em]
+            [&_.lock]:text-[0.8125rem]
             [&_.lock]:text-[var(--color-muted)]
             [&_.lock_input]:accent-[var(--color-text)]
             [&_[data-direct]]:border-0
@@ -762,22 +671,22 @@ export default function ExposureCalculator() {
             [&_[data-direct]]:cursor-text
             [&_[data-direct]:focus]:border-b
             [&_[data-direct]:focus]:border-[var(--color-line)]
-            [&_[data-direct]:focus]:outline-none
             [&_.long-exposure]:col-span-2
             [&_.long-exposure]:col-start-2
-            [&_.long-exposure]:-mt-1
+            [&_.long-exposure]:min-w-0
             [&_.long-exposure]:border-0
             [&_.long-exposure]:border-b
             [&_.long-exposure]:border-[var(--color-line)]
             [&_.long-exposure]:bg-transparent
             [&_.long-exposure]:py-1
-            [&_.long-exposure]:text-[0.72rem]
-            [&_.long-exposure]:outline-none
-            max-[560px]:[&_.parameter-row]:grid-cols-[58px_minmax(0,1fr)_max-content]
-            max-[560px]:[&_.parameter-row]:gap-[9px]
-            max-[560px]:[&_output]:col-start-3
-            max-[560px]:[&_.lock]:col-start-1
-            max-[560px]:[&_.lock]:row-start-2
+            [&_.long-exposure]:text-[0.875rem]
+            max-[767px]:[&_.long-exposure]:min-h-11
+            max-[767px]:[&_.long-exposure]:text-base
+            max-[767px]:[&_.parameter-row]:grid-cols-[auto_minmax(0,1fr)_max-content]
+            max-[767px]:[&_.parameter-row]:gap-x-[10px]
+            max-[767px]:[&_output]:col-start-3
+            max-[767px]:[&_.lock]:col-start-1
+            max-[767px]:[&_.lock]:row-start-2
           `}
         >
           {CAMERA_KEYS.map((key) => {
@@ -792,15 +701,17 @@ export default function ExposureCalculator() {
                   max={VALUE_SETS[key].length - 1}
                   value={sliderIndex(key, state.camera[key])}
                   aria-label={label}
+                  aria-valuetext={formatValue(key, state.camera[key])}
                   onChange={(event) =>
                     handleCameraSlider(key, Number(event.target.value))
                   }
                 />
                 <output title="點擊數值可直接輸入">
-                  <span>{CAMERA_PREFIX[key]}</span>
+                  <span className={key === 'iso' ? 'mr-1' : undefined}>{CAMERA_PREFIX[key]}</span>
                   <CommitField
                     data-direct={key}
                     fitContent
+                    className="max-[767px]:text-base"
                     aria-label={`直接輸入${label}`}
                     value={formatEditableValue(key, state.camera[key])}
                     onCommit={(raw) => handleDirectCommit(key, raw)}
@@ -815,7 +726,7 @@ export default function ExposureCalculator() {
                     onChange={(event) =>
                       handleLockToggle(key, event.target.checked)
                     }
-                  />{' '}
+                  />
                   鎖定
                 </label>
                 {key === 'shutter' && (
@@ -826,13 +737,9 @@ export default function ExposureCalculator() {
                     aria-label="長曝秒數"
                     placeholder="長曝秒數"
                     value={
-                      state.camera.shutter > 1
-                        ? String(
-                            Number(state.camera.shutter.toFixed(3))
-                          )
-                        : ''
+                      state.camera.shutter > 1 ? String(state.camera.shutter) : ''
                     }
-                    onCommit={handleLongExposureCommit}
+                    onCommit={(raw) => handleDirectCommit('shutter', raw, true)}
                   />
                 )}
               </div>
@@ -867,8 +774,10 @@ export default function ExposureCalculator() {
           className={`
             mb-[10px]
             flex
+            flex-wrap
             items-center
             justify-between
+            gap-x-2
           `}
         >
           <span
@@ -881,22 +790,26 @@ export default function ExposureCalculator() {
             <small
               className={`
                 ml-3
-                text-[0.56rem]
+                text-[0.75rem]
                 font-normal
                 tracking-[0.12em]
                 text-[var(--color-muted)]
                 uppercase
+                max-[360px]:hidden
               `}
             >
               Optional
             </small>
           </span>
-          <div>
+          <div className="flex items-center gap-2">
             <label
               className={`
-                mr-[14px]
-                text-[0.56rem]
-                tracking-[0.06em]
+                inline-flex
+                min-h-11
+                min-w-11
+                items-center
+                gap-2
+                text-[0.8125rem]
                 text-[var(--color-muted)]
               `}
             >
@@ -906,9 +819,10 @@ export default function ExposureCalculator() {
                   accent-[var(--color-text)]
                 `}
                 type="checkbox"
+                aria-label="ND 濾鏡鎖定"
                 checked={state.locks.nd}
-                onChange={(event) => handleLockNd(event.target.checked)}
-              />{' '}
+                onChange={(event) => handleLockToggle('nd', event.target.checked)}
+              />
               鎖定
             </label>
             <button
@@ -916,11 +830,12 @@ export default function ExposureCalculator() {
               className={`
                 border-b
                 border-[var(--color-line)]
-                pb-[3px]
-                text-[0.58rem]
-                tracking-[0.08em]
+                min-h-11
+                px-2
+                text-[0.8125rem]
               `}
               type="button"
+              aria-label="新增 ND 濾鏡"
               onClick={handleAddNd}
             >
               + 新增
@@ -941,7 +856,7 @@ export default function ExposureCalculator() {
         <p
           className={`
             mt-2
-            text-[0.68rem]
+            text-[0.8125rem]
             leading-[1.7]
             text-[var(--color-muted)]
           `}
@@ -955,7 +870,7 @@ export default function ExposureCalculator() {
             grid
             gap-[7px]
             [&_.nd-card]:grid
-            [&_.nd-card]:grid-cols-[1fr_74px_auto]
+            [&_.nd-card]:grid-cols-[minmax(0,1fr)_max-content_auto]
             [&_.nd-card]:items-center
             [&_.nd-card]:gap-3
             [&_.nd-card]:border
@@ -965,8 +880,7 @@ export default function ExposureCalculator() {
             [&_input[type=range]]:accent-[var(--color-text)]
             [&_output]:text-right
             [&_output]:text-[1.35rem]
-            [&_.remove]:text-[0.55rem]
-            [&_.remove]:tracking-[0.08em]
+            [&_.remove]:text-[0.8125rem]
             [&_.remove]:text-[var(--color-muted)]
           `}
         >
@@ -979,6 +893,7 @@ export default function ExposureCalculator() {
                 step="1"
                 value={filter.stops - 1}
                 aria-label="ND 濾鏡減光檔數"
+                aria-valuetext={`${filter.name}，${filter.stops} EV`}
                 onChange={(event) =>
                   handleNdSlider(filter.id, Number(event.target.value))
                 }
@@ -1022,7 +937,7 @@ export default function ExposureCalculator() {
             <small
               className={`
                 ml-3
-                text-[0.56rem]
+                text-[0.75rem]
                 font-normal
                 tracking-[0.12em]
                 text-[var(--color-muted)]
@@ -1037,11 +952,12 @@ export default function ExposureCalculator() {
             className={`
               border-b
               border-[var(--color-line)]
-              pb-[3px]
-              text-[0.58rem]
-              tracking-[0.08em]
+              min-h-11
+              px-2
+              text-[0.8125rem]
             `}
             type="button"
+            aria-label="新增閃燈"
             onClick={handleAddFlash}
           >
             + 新增
@@ -1049,7 +965,7 @@ export default function ExposureCalculator() {
         </div>
         <p
           className={`
-            text-[0.68rem]
+            text-[0.8125rem]
             leading-[1.7]
             text-[var(--color-muted)]
           `}
@@ -1068,41 +984,41 @@ export default function ExposureCalculator() {
             [&_.flash-top]:flex
             [&_.flash-top]:items-center
             [&_.flash-top]:gap-[10px]
-            max-[560px]:[&_.flash-top]:flex-wrap
+            max-[1100px]:[&_.flash-top]:flex-wrap
             [&_.flash-top>input]:min-w-0
             [&_.flash-top>input]:flex-1
             [&_.flash-top>input]:text-[1.15rem]
             [&_.flash-mode]:flex
             [&_.flash-mode]:gap-[10px]
-            max-[560px]:[&_.flash-mode]:order-3
-            max-[560px]:[&_.flash-mode]:w-full
-            [&_.flash-mode_button]:py-[5px]
-            [&_.flash-mode_button]:text-[0.56rem]
-            [&_.flash-mode_button]:tracking-[0.06em]
-            [&_.flash-mode_button]:opacity-45
-            [&_.flash-mode_button.active]:border-b
-            [&_.flash-mode_button.active]:border-[var(--color-text)]
-            [&_.flash-mode_button.active]:opacity-100
+            max-[1100px]:[&_.flash-mode]:order-3
+            max-[1100px]:[&_.flash-mode]:w-full
+            [&_.flash-mode_button]:min-h-11
+            [&_.flash-mode_button]:border-b
+            [&_.flash-mode_button]:border-transparent
+            [&_.flash-mode_button]:px-2
+            [&_.flash-mode_button]:text-[0.8125rem]
+            [&_.flash-mode_button]:text-[var(--color-muted)]
+            [&_.flash-mode_button[aria-pressed=true]]:border-[var(--color-text)]
+            [&_.flash-mode_button[aria-pressed=true]]:text-[var(--color-text)]
             [&_.flash-fields]:mt-[13px]
             [&_.flash-fields]:grid
             [&_.flash-fields]:grid-cols-3
             [&_.flash-fields]:items-end
             [&_.flash-fields]:gap-3
-            max-[560px]:[&_.flash-fields]:grid-cols-2
+            max-[1100px]:[&_.flash-fields]:grid-cols-2
             [&_.flash-fields_label]:grid
             [&_.flash-fields_label]:gap-[5px]
-            [&_.flash-fields_label]:text-[0.75rem]
-            [&_.flash-fields_label]:tracking-[0.07em]
+            [&_.flash-fields_label]:min-w-0
+            [&_.flash-fields_label]:text-[0.8125rem]
             [&_.flash-fields_label]:text-[var(--color-muted)]
             [&_.flash-fields_label_strong]:text-[1.25rem]
             [&_.flash-fields_label_strong]:tracking-normal
             [&_.flash-fields_label_strong]:text-[var(--color-text)]
             [&_.flash-fields_input]:w-full
-            [&_.flash-fields_button]:min-h-[27px]
+            [&_.flash-fields_button]:min-h-11
             [&_.flash-fields_button]:border-b
             [&_.flash-fields_button]:border-[var(--color-line)]
-            [&_.flash-fields_button]:text-[0.57rem]
-            [&_.flash-fields_button]:tracking-[0.08em]
+            [&_.flash-fields_button]:text-[0.8125rem]
             [&_.flash-status]:mt-3
             [&_.flash-status]:text-[0.82rem]
             [&_.flash-status]:tracking-[0.06em]
@@ -1110,16 +1026,17 @@ export default function ExposureCalculator() {
             [&_.flash-status_strong]:ml-[6px]
             [&_.flash-status_strong]:text-[1.3rem]
             [&_.flash-status_strong]:text-[var(--color-text)]
-            [&_.remove]:text-[0.55rem]
-            [&_.remove]:tracking-[0.08em]
+            [&_.remove]:min-w-11
+            [&_.remove]:text-[0.8125rem]
             [&_.remove]:text-[var(--color-muted)]
             [&_.flash-card_input]:border-0
             [&_.flash-card_input]:border-b
             [&_.flash-card_input]:border-[var(--color-line)]
             [&_.flash-card_input]:bg-transparent
-            [&_.flash-card_input]:py-[5px]
-            [&_.flash-card_input]:text-[0.7rem]
-            [&_.flash-card_input]:outline-none
+            [&_.flash-card_input:not([type=range])]:min-h-11
+            [&_.flash-card_input:not([type=range])]:py-[5px]
+            [&_.flash-fields_input]:text-[0.875rem]
+            max-[767px]:[&_.flash-fields_input:not([type=range])]:text-base
           `}
         >
           {state.flashes.map((flash) => (
@@ -1137,14 +1054,14 @@ export default function ExposureCalculator() {
                 />
                 <div className="flash-mode">
                   <button
-                    className={flash.mode === 'custom' ? 'active' : ''}
+                    aria-pressed={flash.mode === 'custom'}
                     type="button"
                     onClick={() => handleFlashMode(flash.id, 'custom')}
                   >
                     自訂基準
                   </button>
                   <button
-                    className={flash.mode === 'estimate' ? 'active' : ''}
+                    aria-pressed={flash.mode === 'estimate'}
                     type="button"
                     onClick={() => handleFlashMode(flash.id, 'estimate')}
                   >
@@ -1167,11 +1084,12 @@ export default function ExposureCalculator() {
                       亮度
                       <input
                         type="range"
-                        min="-9"
-                        max="0"
+                        min={FLASH_MIN}
+                        max={FLASH_MAX}
                         step="0.1"
                         value={flash.draftPower}
                         aria-label={`${flash.name}亮度`}
+                        aria-valuetext={formatPower(flash.draftPower)}
                         onChange={(event) => {
                           const draftPower = Number(event.target.value);
                           updateFlash(flash.id, (entry) => ({
@@ -1192,10 +1110,6 @@ export default function ExposureCalculator() {
                       確定
                     </button>
                   </div>
-                  <p className="flash-status">
-                    目前基準{' '}
-                    <strong>{formatPower(flash.power)}</strong>
-                  </p>
                 </>
               ) : (
                 <>
@@ -1204,16 +1118,17 @@ export default function ExposureCalculator() {
                       GN
                       <CommitField
                         type="number"
+                        inputMode="decimal"
                         min="1"
                         step="0.1"
                         aria-label={`${flash.name} GN 值`}
                         value={String(flash.gn)}
                         onCommit={(raw) => {
-                          const parsed = Number(raw);
-                          if (!Number.isFinite(parsed)) return;
+                          const gn = parsePositiveNumber(raw, 1);
+                          if (gn === null) return;
                           updateFlash(flash.id, (entry) => ({
                             ...entry,
-                            gn: Math.max(1, parsed)
+                            gn
                           }));
                         }}
                       />
@@ -1222,16 +1137,17 @@ export default function ExposureCalculator() {
                       距離（m）
                       <CommitField
                         type="number"
+                        inputMode="decimal"
                         min="0.1"
                         step="0.1"
                         aria-label={`${flash.name}距離公尺`}
                         value={String(flash.distance)}
                         onCommit={(raw) => {
-                          const parsed = Number(raw);
-                          if (!Number.isFinite(parsed)) return;
+                          const distance = parsePositiveNumber(raw, 0.1);
+                          if (distance === null) return;
                           updateFlash(flash.id, (entry) => ({
                             ...entry,
-                            distance: Math.max(0.1, parsed)
+                            distance
                           }));
                         }}
                       />
@@ -1243,11 +1159,9 @@ export default function ExposureCalculator() {
                       計算
                     </button>
                   </div>
-                  <p className="flash-status">
-                    將依 GN、距離、ISO、光圈與 ND 估算功率。
-                  </p>
                 </>
               )}
+              <FlashReading flash={flash} camera={state.camera} ndStops={ndTotal} />
             </article>
           ))}
         </div>

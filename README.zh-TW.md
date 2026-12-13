@@ -155,10 +155,9 @@ docs/                   各領域技術文件，一個領域一份
 
 ## 授權
 
-- 程式碼：MIT，見 [`LICENSE`](./LICENSE)。
-- 照片：© NEHS 攝影社，版權所有；About 衛星圖 `06`–`10` 共五張依 Unsplash
-  License 使用並標註出處。
-- 教學文章：CC BY-SA 4.0。
+- 本站自行開發的程式碼：MIT，見 [`LICENSE`](./LICENSE)。
+- 社團照片、標誌及自製圖像：© NEHS 攝影社，版權所有。第三方照片依來源授權。
+- 所有類別的文章文字：CC BY-SA 4.0。
 
 完整對照與 Unsplash 出處：[`LICENSING.md`](./LICENSING.md) 與
 [`/licensing`](https://nehsnepc.com/licensing) 頁。
