@@ -1,0 +1,1 @@
+Temporary file to prove the required reference guard blocks merging.
