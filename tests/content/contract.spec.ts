@@ -1,10 +1,9 @@
 import { expect, test } from '@playwright/test';
 
+import { parseArticleFrontmatter } from '../../lib/article-frontmatter';
+import { parsePreviewMdx } from '../../lib/preview/frontmatter';
 import { readingMinutes } from '../../lib/content';
 import {
-  ALLOWED_CATEGORIES,
-  ISO_DATE_RE,
-  SLUG_RE,
   frontmatterStrictSchema,
   isIsoCalendarDate,
   isUrlSafeSlug
@@ -26,17 +25,29 @@ test.describe('article contract', () => {
     expect(frontmatterStrictSchema.parse({ ...required, draft: true }).draft).toBe(true);
   });
 
-  test('contract constants match the documented allowlist', () => {
-    expect([...ALLOWED_CATEGORIES]).toEqual(['basic', 'topic', 'news']);
-    expect(ISO_DATE_RE.source).toBe('^\\d{4}-\\d{2}-\\d{2}$');
-    expect(SLUG_RE.test('example')).toBe(true);
-    expect(SLUG_RE.test('exposure_and_brightness')).toBe(true);
+  test('validates slug and calendar boundaries', () => {
+    expect(isUrlSafeSlug('example')).toBe(true);
+    expect(isUrlSafeSlug('exposure_and_brightness')).toBe(true);
     expect(isUrlSafeSlug('Example')).toBe(false);
     expect(isUrlSafeSlug('has space')).toBe(false);
     expect(isIsoCalendarDate('2026-09-02')).toBe(true);
     expect(isIsoCalendarDate('2026-02-30')).toBe(false);
     expect(isIsoCalendarDate('not-a-date')).toBe(false);
   });
+
+  for (const [field, value, date] of [
+    ['date', '2026-02-30', '2026-02-30'],
+    ['drafts', 'true', '2026-02-28'],
+    ['license', 'CC0', '2026-02-28']
+  ]) {
+    test(`rejects ${field}: ${value} before publication and warns in preview`, () => {
+      const extra = field === 'date' ? '' : `${field}: ${value}\n`;
+      const raw = `---\ntitle: Fixture\ndescription: Fixture\ndate: ${date}\ncategory: basic\n${extra}---\n\nBody.\n`;
+      const validation = frontmatterStrictSchema.safeParse(parseArticleFrontmatter(raw).data);
+      expect(validation.success).toBe(false);
+      expect(parsePreviewMdx(raw, 'fixture').warnings.join('\n')).toContain(field);
+    });
+  }
 
   test('title/description required, ISO dates enforced, tags unique', () => {
     expect(frontmatterStrictSchema.safeParse({ description: 'D', date: '2026-09-02', category: 'basic' }).success).toBe(false);
