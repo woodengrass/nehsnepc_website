@@ -53,7 +53,6 @@ export const ABOUT_EXIT_CONTENT = {
   title: ['現在立刻', '加入攝影社'],
   body: '無論只是想紀錄日常，還是想更深入學習攝影與創作，都歡迎你加入我們。',
   actions: [
-    { label: '詢問入社', href: '/contact' },
     { label: 'FOLLOW US', href: 'https://instagram.com/nehs_nepc', external: true },
     { label: 'TRY OUR TOOLS', href: '/tools' }
   ]
