@@ -270,10 +270,10 @@ export default function ContactPage() {
               >
                 <span
                   className={`
-                    text-xs
+                    text-[0.62rem]
                     tracking-[0.14em]
                     uppercase
-                    text-[var(--color-muted)]
+                    opacity-45
                   `}
                 >
                   01
@@ -294,11 +294,11 @@ export default function ContactPage() {
                   聯絡
                   <small
                     className={`
-                      text-xs
+                      text-[0.62rem]
                       font-normal
                       tracking-[0.14em]
                       uppercase
-                      text-[var(--color-muted)]
+                      opacity-45
                       max-[767px]:hidden
                     `}
                   >
@@ -372,10 +372,10 @@ export default function ContactPage() {
               >
                 <span
                   className={`
-                    text-xs
+                    text-[0.62rem]
                     tracking-[0.14em]
                     uppercase
-                    text-[var(--color-muted)]
+                    opacity-45
                   `}
                 >
                   02
@@ -396,11 +396,11 @@ export default function ContactPage() {
                   接拍
                   <small
                     className={`
-                      text-xs
+                      text-[0.62rem]
                       font-normal
                       tracking-[0.14em]
                       uppercase
-                      text-[var(--color-muted)]
+                      opacity-45
                       max-[767px]:hidden
                     `}
                   >
@@ -462,10 +462,10 @@ export default function ContactPage() {
               >
                 <span
                   className={`
-                    text-xs
+                    text-[0.62rem]
                     tracking-[0.14em]
                     uppercase
-                    text-[var(--color-muted)]
+                    opacity-45
                   `}
                 >
                   03
@@ -486,11 +486,11 @@ export default function ContactPage() {
                   社群
                   <small
                     className={`
-                      text-xs
+                      text-[0.62rem]
                       font-normal
                       tracking-[0.14em]
                       uppercase
-                      text-[var(--color-muted)]
+                      opacity-45
                       max-[767px]:hidden
                     `}
                   >

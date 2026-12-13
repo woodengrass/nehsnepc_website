@@ -113,7 +113,7 @@ function PreviewInner() {
               className="border border-[var(--color-line)] bg-transparent px-3 py-2 text-[1rem] text-[var(--color-text)]"
             />
           </label>
-          <label className="grid gap-2 text-sm tracking-[0.06em] text-[var(--color-muted)]">
+          <label className="grid gap-2 text-[0.78rem] tracking-[0.06em] text-[var(--color-muted)]">
             BRANCH（預設 main）
             <input
               value={branchInput}
