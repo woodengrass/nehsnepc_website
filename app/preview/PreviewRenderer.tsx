@@ -8,8 +8,8 @@
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 
+import ArticleProse, { articleProseComponents } from '@/components/articles/ArticleProse';
 import Callout from '@/components/mdx/Callout';
-import MDXLink from '@/components/mdx/MDXLink';
 import Model3D from '@/components/mdx/Model3D';
 import { formatDate } from '@/lib/format';
 import { compilePreviewBody } from '@/lib/preview/pipeline';
@@ -373,116 +373,13 @@ export default function PreviewRenderer({ slug, branch, parsed }: PreviewRendere
         </div>
       ) : null}
 
-      <div
-        data-preview-body
-        className={`
-        article-links
-        mx-auto
-        max-w-[760px]
-        border-x
-        border-[var(--color-line-soft)]
-        px-8
-        py-24
-        text-[1.04rem]
-        leading-[2]
-        text-[rgba(10,10,10,0.88)]
-        [&>*:first-child]:mt-0
-        [&_h2]:relative
-        [&_h2]:my-[3em]
-        [&_h2]:border-t
-        [&_h2]:border-[var(--color-line)]
-        [&_h2]:pt-4
-        [&_h2]:text-[clamp(1.65rem,3vw,2.4rem)]
-        [&_h2]:font-semibold
-        [&_h2]:leading-[1.45]
-        [&_h2]:scroll-mt-[calc(var(--header-height)+2rem)]
-        [&_h2]:before:absolute
-        [&_h2]:before:left-0
-        [&_h2]:before:top-[-1px]
-        [&_h2]:before:h-1
-        [&_h2]:before:w-16
-        [&_h2]:before:bg-[var(--color-red)]
-        [&_h3]:my-[2.5em]
-        [&_h3]:text-[1.35rem]
-        [&_h3]:font-semibold
-        [&_h3]:leading-[1.45]
-        [&_h4]:font-semibold
-        [&_h4]:leading-[1.45]
-        [&_h2_a]:text-inherit
-        [&_h3_a]:text-inherit
-        [&_p]:mb-[1.6em]
-        [&_a]:border-b
-        [&_a]:border-[rgba(10,10,10,0.48)]
-        [&_a]:transition-[color,border-color]
-        [&_a]:duration-[var(--transition-fast)]
-        [&_strong]:font-semibold
-        [&_strong]:text-[var(--color-text)]
-        [&_ul]:mb-[1.6em]
-        [&_ul]:pl-6
-        [&_ol]:mb-[1.6em]
-        [&_ol]:pl-6
-        [&_li]:mb-[0.55em]
-        [&_li]:marker:text-[var(--color-red)]
-        [&_blockquote]:my-[2.3em]
-        [&_blockquote]:border-l-[5px]
-        [&_blockquote]:border-[var(--color-blue)]
-        [&_blockquote]:bg-[rgba(16,43,78,0.22)]
-        [&_blockquote]:p-[1.2rem_1.4rem]
-        [&_blockquote]:text-[rgba(10,10,10,0.72)]
-        [&_code]:bg-[rgba(10,10,10,0.09)]
-        [&_code]:px-[0.4em]
-        [&_code]:py-[0.15em]
-        [&_code]:font-mono
-        [&_code]:text-[0.84em]
-        [&_pre]:mb-[1.8em]
-        [&_pre]:overflow-x-auto
-        [&_pre]:border
-        [&_pre]:border-[var(--color-line)]
-        [&_pre]:bg-[#0e0e0e]
-        [&_pre]:p-[1.2rem_1.4rem]
-        [&_pre_code]:bg-transparent
-        [&_pre_code]:p-0
-        [&_pre_code]:text-[0.82rem]
-        [&_pre_code]:leading-[1.7]
-        [&_hr]:my-[3.2em]
-        [&_hr]:border-0
-        [&_hr]:border-t
-        [&_hr]:border-[var(--color-line)]
-        [&_table]:mb-[1.8em]
-        [&_table]:w-full
-        [&_table]:border-collapse
-        [&_table]:text-[0.92rem]
-        [&_th]:border
-        [&_th]:border-[var(--color-line)]
-        [&_th]:p-[0.65em_0.9em]
-        [&_th]:text-left
-        [&_th]:text-[0.7rem]
-        [&_th]:font-normal
-        [&_th]:uppercase
-        [&_th]:tracking-[0.12em]
-        [&_th]:text-[var(--color-muted)]
-        [&_td]:border
-        [&_td]:border-[var(--color-line)]
-        [&_td]:p-[0.65em_0.9em]
-        [&_td]:text-left
-        [&_.article-figure]:my-[3em]
-        [&_.article-model]:my-[3em]
-        max-[767px]:border-0
-        max-[767px]:px-[1.2rem]
-        max-[767px]:py-16
-        max-[767px]:text-base
-        max-[767px]:[&_.article-figure]:mx-[-1.2rem]
-        max-[767px]:[&_.article-model]:mx-[-1.2rem]
-        max-[767px]:[&_.article-figure>figcaption]:px-[1.2rem]
-        max-[767px]:[&_.article-model>figcaption]:px-[1.2rem]
-      `}
-      >
+      <ArticleProse data-preview-body>
         {compileError ? (
           <p role="alert">{compileError}</p>
         ) : Content && manifestReady ? (
           <Content
             components={{
-              a: MDXLink,
+              ...articleProseComponents,
               // Client-safe Figure twin: same classes, manifest via fetch.
               // eslint-disable-next-line @typescript-eslint/no-explicit-any
               Figure: (props: any) => <PreviewFigure {...props} manifest={manifest} branch={branch} />,
@@ -493,7 +390,7 @@ export default function PreviewRenderer({ slug, branch, parsed }: PreviewRendere
         ) : (
           <p role="status">內文編譯中……</p>
         )}
-      </div>
+      </ArticleProse>
 
       <footer
         className={`

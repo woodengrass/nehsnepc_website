@@ -19,7 +19,7 @@ export const PREVIEW_MDX_PIPELINE = {
 } as const;
 
 /** Component names the MDX scope must provide — mirrors `mdxComponents` keys. */
-export const PREVIEW_COMPONENT_NAMES = ['Figure', 'Callout', 'Model3D', 'a'] as const;
+export const PREVIEW_COMPONENT_NAMES = ['Figure', 'Callout', 'Model3D', 'a', 'table'] as const;
 
 export type PreviewMdxModule = {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any

@@ -8,8 +8,8 @@ type FigureProps = {
   height?: number;
 };
 
-// 文章內文欄最寬 760px；手機上接近滿版。
-const FIGURE_SIZES = '(max-width: 767px) 100vw, 760px';
+// 手機滿版；桌面從 760px 內文欄扣掉左右留白與邊框。
+const FIGURE_SIZES = '(max-width: 767px) 100vw, calc(760px - 4rem - 2px)';
 
 // 內文圖片：managed 路徑走 manifest 量測寬度組出的響應式 <picture>，
 // fallback <img> 指向序列化路徑本身（pipeline 在該路徑輸出 fallback 檔）。
@@ -27,7 +27,6 @@ export default function Figure({ src, alt, caption, width, height }: FigureProps
       [&_img]:w-full
       [&>figcaption]:mt-[0.8rem]
       [&>figcaption]:text-right
-      [&>figcaption]:text-[0.68rem]
       [&>figcaption]:tracking-[0.1em]
       [&>figcaption]:text-[var(--color-muted)]
     `}>
