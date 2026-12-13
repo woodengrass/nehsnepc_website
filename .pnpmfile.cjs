@@ -10,6 +10,11 @@ module.exports = {
         pkg.dependencies = { ...pkg.dependencies, typescript: '6.0.3' };
         delete pkg.peerDependencies.typescript;
       }
+      // Stryker rewrites the sandbox tsconfig with the TypeScript 6 API.
+      // See stryker-needs-typescript-6.adr.md.
+      if (pkg.name === '@stryker-mutator/core') {
+        pkg.dependencies = { ...pkg.dependencies, typescript: '6.0.3' };
+      }
       return pkg;
     },
   },

@@ -178,6 +178,8 @@ The goal is to minimize unnecessary complexity.
 - `pnpm test:preview` — run preview unit, consistency, and offline browser checks, including the exposure calculator.
 - `pnpm test:preview:live` — run the opt-in preview browser check against GitHub.
 - `pnpm test:about` — run About browser checks on port 3203; with `pnpm dev --port 3203` already running in this worktree, use `ABOUT_USE_RUNNING_SERVER=1 pnpm test:about`.
+- `pnpm exec stryker run` — manually mutation-test the configured library modules with their Node unit tests; reports are written to `reports/mutation/` ([decision](mutation-testing-runs-manually.adr.md)).
+- `pnpm exec stryker run --mutate lib/exposure/exposure.ts` — mutation-test a single file.
 
 ESLint runs separately from `next build`. No standalone typecheck or formatter is configured; `next build` includes TypeScript validation.
 
