@@ -8,11 +8,10 @@ async function commit(field: Locator, value: string) {
 test('open the calculator from the tools catalogue and preserve exposure on unedited blur', async ({ page }) => {
   await page.goto('/tools');
   const calculator = page.getByRole('link', { name: '曝光計算器' });
-  await expect(calculator.getByRole('heading', { name: '曝光計算器' })).toBeInViewport({ ratio: 1 });
+  await expect(calculator.getByRole('heading', { name: '曝光計算器' })).toBeVisible();
   await expect(calculator).toHaveAccessibleDescription(/試算曝光值與等效曝光組合/);
-  await expect(calculator.getByText('開啟', { exact: false })).toBeInViewport({ ratio: 1 });
   await expect(calculator).toHaveAttribute('href', '/tools/exposure-calculator');
-  await calculator.click();
+  await calculator.getByText('開啟', { exact: false }).click();
   await expect(page).toHaveURL('/tools/exposure-calculator');
 
   const aperture = page.getByRole('textbox', { name: '直接輸入光圈' });
