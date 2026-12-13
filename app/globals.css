@@ -166,11 +166,12 @@
   padding-inline: var(--page-pad);
 }
 
-/* The immersive About viewfinder owns both upper corners and fills the viewport. */
-.site-chrome-nav:has(+ .site-chrome .obscura) {
+/* Leave the full-height opening compositions intact; the trigger scrolls with them. */
+.site-chrome-nav:has(+ .site-chrome :where(#home-index, .obscura)) {
   margin-bottom: calc(-1 * var(--header-height));
 }
 
+/* The About viewfinder has readouts in both upper corners. */
 .site-chrome-nav:has(+ .site-chrome .obscura) .site-nav {
   justify-content: center;
 }
