@@ -21,6 +21,7 @@ export default function ArticleImage({ src, alt = '', title, width, height, size
       title={title}
       width={set?.width ?? width}
       height={set?.height ?? height}
+      style={set ? { aspectRatio: `${set.width} / ${set.height}` } : undefined}
       className="h-auto max-w-full"
       loading="lazy"
       decoding="async"

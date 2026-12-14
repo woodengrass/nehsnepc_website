@@ -69,7 +69,17 @@ function MissingImage({ src, label }: { src: string; label: string }) {
 
 function PreviewPicture({ set, alt, width, height, title, sizes = FIGURE_SIZES }: { set: PreviewImageSet; alt: string; width?: number; height?: number; title?: string; sizes?: string }) {
   // eslint-disable-next-line @next/next/no-img-element -- Uses the generator's fallback and responsive variants.
-  const image = <img src={set.fallbackSrc} alt={alt} title={title} width={set.width ?? width} height={set.height ?? height} className="h-auto max-w-full" loading="lazy" decoding="async" />;
+  const image = <img
+    src={set.fallbackSrc}
+    alt={alt}
+    title={title}
+    width={set.width ?? width}
+    height={set.height ?? height}
+    style={set.width && set.height ? { aspectRatio: `${set.width} / ${set.height}` } : undefined}
+    className="h-auto max-w-full"
+    loading="lazy"
+    decoding="async"
+  />;
   if (!set.widths.length) return image;
   return (
     <picture className="contents">
@@ -206,10 +216,16 @@ function PreviewModel({ poster, ...props }: ComponentProps<typeof Model3D>) {
   return <Model3D {...props} poster={missingRel ? objectUrl ?? undefined : poster} />;
 }
 
+function usePreviewDimensions(src: string) {
+  const { manifest } = useContext(PreviewMediaContext);
+  const resolved = previewImageSet(src, manifest);
+  return resolved && 'set' in resolved ? resolved.set : null;
+}
+
 const previewComponents = {
   ...articleProseComponents,
   img: PreviewArticleImage,
-  ...createArticleFigures(PreviewArticleImage),
+  ...createArticleFigures(PreviewArticleImage, usePreviewDimensions),
   Callout,
   Model3D: PreviewModel
 };
@@ -247,7 +263,7 @@ export default memo(function PreviewRenderer({ slug, branch, parsed }: PreviewRe
   return (
     <article data-preview-article={slug} data-preview-branch={branch}>
       {warnings.length > 0 ? (
-        <div role="note" aria-label="frontmatter 檢查" className="mx-auto max-w-4xl px-8 max-[767px]:px-4">
+        <div role="note" aria-label="frontmatter 檢查" className="mx-auto max-w-[65rem] px-8 max-[767px]:px-4">
           <div className="border border-[var(--color-line)] border-l-[6px] border-l-[var(--color-red)] p-[1.4rem]">
             <p className="mb-[0.7rem] text-[0.64rem] uppercase tracking-[0.14em] text-[var(--color-muted)]">
               Frontmatter 注意（正式建置會失敗）
@@ -267,9 +283,8 @@ export default memo(function PreviewRenderer({ slug, branch, parsed }: PreviewRe
         className={`
         grid
         grid-cols-12
-        [padding:clamp(8.5rem,16vh,12rem)_var(--page-pad)_3.5rem]
+        [padding:5rem_var(--page-pad)_3.5rem]
         max-[767px]:block
-        max-[767px]:[padding-top:7.5rem]
         max-[767px]:[padding-bottom:2.5rem]
       `}
       >
@@ -288,7 +303,7 @@ export default memo(function PreviewRenderer({ slug, branch, parsed }: PreviewRe
           text-[var(--color-muted)]
         `}
         >
-          <Link href="/tutorial">Tutorial / 文章索引</Link>
+          <Link href="/tutorial" className="max-[767px]:tracking-normal max-[767px]:[word-break:keep-all]">Tutorial / 文章索引</Link>
           <span className="min-w-0 wrap-anywhere text-right">
             Preview／{branch}／{slug}
           </span>
@@ -299,12 +314,12 @@ export default memo(function PreviewRenderer({ slug, branch, parsed }: PreviewRe
           min-h-[47vh]
           border-r
           border-[var(--color-line)]
-          p-[2rem_2rem_1rem_0]
+          p-[1.25rem_2rem_1rem_0]
           max-[980px]:col-[1/8]
           max-[767px]:min-h-0
           max-[767px]:border-r-0
           max-[767px]:border-b
-          max-[767px]:p-[1.5rem_0_3rem]
+          max-[767px]:p-[1rem_0_3rem]
         `}
         >
           <span
@@ -328,14 +343,14 @@ export default memo(function PreviewRenderer({ slug, branch, parsed }: PreviewRe
             id="preview-article-title"
             tabIndex={-1}
             className={`
-            mt-[clamp(3rem,8vh,7rem)]
+            mt-6
             scroll-mt-[calc(var(--header-height)+1rem)]
             max-w-[12em]
             text-[clamp(2.8rem,6vw,6.5rem)]
             font-semibold
             leading-[1.12]
             tracking-[-0.06em]
-            max-[767px]:mt-[3.5rem]
+            max-[767px]:mt-5
             max-[767px]:text-[clamp(2.6rem,12vw,4.3rem)]
           `}
           >
@@ -401,7 +416,7 @@ export default memo(function PreviewRenderer({ slug, branch, parsed }: PreviewRe
       <footer
         className={`
         mx-auto
-        max-w-4xl
+        max-w-[65rem]
         px-8
         pb-12
         max-[767px]:px-4

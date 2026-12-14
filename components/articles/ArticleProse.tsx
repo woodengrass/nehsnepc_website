@@ -2,8 +2,8 @@ import type { ComponentProps, ReactNode } from 'react';
 
 import MDXLink from '@/components/mdx/MDXLink';
 
-// 手機滿版；桌面從 max-w-4xl 內文欄扣掉左右留白與邊框。
-export const FIGURE_SIZES = '(max-width: 767px) 100vw, calc(min(100vw, 56rem) - 4rem - 2px)';
+// 手機滿版；桌面從內文欄扣掉左右留白與邊框。
+export const FIGURE_SIZES = '(max-width: 767px) 100vw, calc(min(100vw, 65rem) - 4rem - 2px)';
 
 type ArticleProseProps = {
   children: ReactNode;
@@ -14,13 +14,13 @@ export default function ArticleProse({ children, ...props }: ArticleProseProps) 
   return (
     <div {...props} className={`
       mx-auto
-      max-w-4xl
+      max-w-[65rem]
       border-x
       border-[var(--color-line-soft)]
       px-8
       pt-6
       pb-12
-      text-lg
+      text-xl
       leading-[2]
       text-[rgba(10,10,10,0.88)]
       [&>*:first-child]:mt-0
@@ -49,6 +49,8 @@ export default function ArticleProse({ children, ...props }: ArticleProseProps) 
       [&_h4]:font-semibold
       [&_h4]:leading-[1.45]
       [&_p]:mb-[1.6em]
+      [&_p_img]:mx-auto
+      [&_p_img]:max-h-[88svh]
       [&_a]:border-b
       [&_a]:border-[rgba(10,10,10,0.48)]
       [&_a]:transition-[color,border-color]
@@ -120,7 +122,7 @@ export default function ArticleProse({ children, ...props }: ArticleProseProps) 
       max-[767px]:text-base
       max-[767px]:[&_h2]:mt-10
       max-[767px]:[&_h2]:mb-4
-      max-[767px]:[&_:is(.article-figure,.article-model)]:-mx-4
+      max-[767px]:[&_.article-model]:-mx-4
       max-[767px]:[&_:is(.article-figure,.article-model)>figcaption]:px-4
     `}>
       {children}

@@ -79,9 +79,8 @@ export default async function ArticlePage({ params }: { params: Promise<{ slug: 
       <header className={`
         grid
         grid-cols-12
-        [padding:clamp(8.5rem,16vh,12rem)_var(--page-pad)_3.5rem]
+        [padding:5rem_var(--page-pad)_3.5rem]
         max-[767px]:block
-        max-[767px]:[padding-top:7.5rem]
         max-[767px]:[padding-bottom:2.5rem]
       `}>
         <div className={`
@@ -95,6 +94,8 @@ export default async function ArticlePage({ params }: { params: Promise<{ slug: 
           text-xs
           uppercase
           tracking-[0.1em]
+          max-[767px]:tracking-normal
+          max-[767px]:[word-break:keep-all]
           text-[var(--color-muted)]
         `}>
           <Link href="/tutorial" className="flex min-h-11 items-center py-2 text-sm hover:underline">
@@ -107,12 +108,12 @@ export default async function ArticlePage({ params }: { params: Promise<{ slug: 
           min-h-[47vh]
           border-r
           border-[var(--color-line)]
-          p-[2rem_2rem_1rem_0]
+          p-[1.25rem_2rem_1rem_0]
           max-[980px]:col-[1/8]
           max-[767px]:min-h-0
           max-[767px]:border-r-0
           max-[767px]:border-b
-          max-[767px]:p-[1.5rem_0_3rem]
+          max-[767px]:p-[1rem_0_3rem]
         `}>
           <Link href={`/tutorial/category/${article.category}`} className={`
             inline-block
@@ -129,13 +130,13 @@ export default async function ArticlePage({ params }: { params: Promise<{ slug: 
             {article.draft ? ' / DRAFT' : ''}
           </Link>
           <h1 className={`
-            mt-[clamp(3rem,8vh,7rem)]
+            mt-6
             max-w-[12em]
             text-[clamp(2.8rem,6vw,6.5rem)]
             font-semibold
             leading-[1.12]
             tracking-[-0.06em]
-            max-[767px]:mt-[3.5rem]
+            max-[767px]:mt-5
             max-[767px]:text-[clamp(2.6rem,12vw,4.3rem)]
           `}>
             {article.title}
@@ -187,7 +188,7 @@ export default async function ArticlePage({ params }: { params: Promise<{ slug: 
 
       <footer className={`
         mx-auto
-        max-w-4xl
+        max-w-[65rem]
         px-8
         pb-12
         max-[767px]:px-4
