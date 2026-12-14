@@ -2,7 +2,7 @@ import { createElement } from 'react';
 import { collection, config, fields } from '@keystatic/core';
 import { block, wrapper } from '@keystatic/core/content-components';
 
-import EditorFigurePreview from './components/mdx/EditorFigurePreview';
+import EditorFigurePreview, { EditorCaption } from './components/mdx/EditorFigurePreview';
 import {
   ARTICLE_GENERATED_PREFIX, ARTICLE_SOURCE_ROOT, CATEGORIES, IMAGE_EXTS,
   MAX_ARTICLE_IMAGE_BYTES, MIN_ALT_LENGTH, hasImageExtension
@@ -24,7 +24,7 @@ const storage = isLocalAdmin ? ({ kind: 'local' } as const) : githubStorage(EXPE
 // Minimum final-shape Keystatic config for the compat gate.
 // - Public rendering stays filesystem-based (`lib/content.ts` + `next-mdx-remote/rsc`);
 //   Keystatic only edits `content/articles/*.mdx` in local loopback mode.
-// - Figure/Callout/Model3D mirror the exact props/defaults of `components/mdx/*`
+// - Article blocks mirror the props/defaults of `components/mdx/*`
 //   so serialized MDX round-trips through the existing pipeline.
 // - `title` is the slug field: frontmatter holds the display name (string),
 //   the filename holds the slug — matching the current `example`/`exposure_and_brightness` shape.
@@ -41,7 +41,7 @@ const storage = isLocalAdmin ? ({ kind: 'local' } as const) : githubStorage(EXPE
 //   plain text path (no upload).
 // - Figure blocks preview through the client-safe `EditorFigurePreview`
 //   (in-memory blob before save, raw serialized src after); public rendering
-//   uses the server-only `Figure` with manifest srcsets.
+//   uses server-only manifest srcsets.
 const imageStorage = { directory: ARTICLE_SOURCE_ROOT, publicPath: ARTICLE_GENERATED_PREFIX };
 const imageRequirements = `支援 ${IMAGE_EXTS.join('、')}，最多 ${MAX_ARTICLE_IMAGE_BYTES / 1024 ** 2} MiB。`;
 const altPattern = `\\s*\\S[\\s\\S]{${MIN_ALT_LENGTH - 2},}\\S\\s*`;
@@ -78,27 +78,61 @@ function articleImage(options: { label: string; description: string; required: b
   };
 }
 
+function figureImage(label: string) {
+  return articleImage({
+    label,
+    description: '透過上傳選擇內文圖片；儲存後寫入版本化來源並序列化為 managed 路徑。',
+    required: true,
+    transformFilename: figureTransformFilename
+  });
+}
+
+function figureAlt(label: string) {
+  return fields.text({
+    label,
+    description: `必填；${altError}供螢幕閱讀器使用。`,
+    validation: { isRequired: true, pattern: { regex: new RegExp(`^${altPattern}$`), message: altError } }
+  });
+}
+
+const figureCaption = {
+  caption: fields.text({ label: '圖說', description: '選填；顯示於圖片下方的說明文字。' }),
+  source: fields.text({ label: '來源網址', description: '選填；請填寫圖說作為連結文字，網址以 https:// 或 http:// 開頭。' })
+};
+
 const FigureBlock = block({
   label: 'Figure',
   ContentView: ({ value }) =>
-    createElement(EditorFigurePreview, { src: value.src, alt: value.alt, caption: value.caption }),
+    createElement(EditorFigurePreview, { src: value.src, alt: value.alt, caption: value.caption, source: value.source }),
   schema: {
-    src: articleImage({
-      label: '圖片',
-      description: '透過上傳選擇內文圖片；儲存後寫入版本化來源並序列化為 managed 路徑。',
-      required: true,
-      transformFilename: figureTransformFilename
-    }),
-    alt: fields.text({
-      label: '替代文字',
-      description: `必填；${altError}供螢幕閱讀器使用。`,
-      validation: { isRequired: true, pattern: { regex: new RegExp(`^${altPattern}$`), message: altError } }
-    }),
-    caption: fields.text({ label: '圖說', description: '選填；顯示於圖片下方的說明文字。' }),
+    src: figureImage('圖片'),
+    alt: figureAlt('替代文字'),
+    ...figureCaption,
     // Accept existing blocks without exposing the obsolete controls or writing
     // their values back on the next save.
     width: fields.empty(),
     height: fields.empty()
+  }
+});
+
+const ComparisonFigureBlock = block({
+  label: 'ComparisonFigure',
+  ContentView: ({ value }) =>
+    createElement('figure', null,
+      createElement('div', { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 4 } },
+        createElement(EditorFigurePreview, { src: value.leftSrc, alt: value.leftAlt, label: value.leftLabel }),
+        createElement(EditorFigurePreview, { src: value.rightSrc, alt: value.rightAlt, label: value.rightLabel })
+      ),
+      createElement(EditorCaption, { caption: value.caption, source: value.source })
+    ),
+  schema: {
+    leftSrc: figureImage('左圖'),
+    leftAlt: figureAlt('左圖替代文字'),
+    leftLabel: fields.text({ label: '左圖標籤', validation: { isRequired: true } }),
+    rightSrc: figureImage('右圖'),
+    rightAlt: figureAlt('右圖替代文字'),
+    rightLabel: fields.text({ label: '右圖標籤', validation: { isRequired: true } }),
+    ...figureCaption
   }
 });
 
@@ -218,10 +252,11 @@ export default config({
         content: fields.mdx({
           label: '內文',
           description:
-            'MDX 內文；支援 GFM 表格與連結，僅可使用 Figure、Callout、Model3D 元件。跨欄位與媒體規則由儲存後驗證把關。',
+            'MDX 內文；支援 GFM 表格與連結，僅可使用 Figure、ComparisonFigure、Callout、Model3D 元件。跨欄位與媒體規則由儲存後驗證把關。',
           extension: 'mdx',
           components: {
             Figure: FigureBlock,
+            ComparisonFigure: ComparisonFigureBlock,
             Callout: CalloutBlock,
             Model3D: Model3DBlock
           },

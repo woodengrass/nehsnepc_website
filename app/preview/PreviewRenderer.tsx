@@ -1,14 +1,15 @@
 'use client';
 
 // Browser MDX compile + full article layout for `/preview`.
-// Layout mirrors `app/tutorial/[slug]/page.tsx` (same grid, type, cover,
+// Layout mirrors `app/tutorial/[slug]/page.tsx` (same grid, type,
 // prose, and license footer) so the preview looks like the article.
 // Deliberate gaps: no JSON-LD/SEO, no adjacent-article nav, and
 // frontmatter problems render as visible warnings instead of failing.
 import Link from 'next/link';
 import { Component, createContext, memo, useContext, useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react';
 
-import ArticleProse, { articleProseComponents, FIGURE_SIZES } from '@/components/articles/ArticleProse';
+import ArticleProse, { articleProseComponents } from '@/components/articles/ArticleProse';
+import { createArticleFigures } from '@/components/mdx/Figure';
 import Callout from '@/components/mdx/Callout';
 import Model3D from '@/components/mdx/Model3D';
 import { ARTICLE_LICENSE, ARTICLE_LICENSE_NOTICE } from '@/lib/article-license';
@@ -50,7 +51,7 @@ class PreviewBodyBoundary extends Component<{ children: ReactNode }, { message: 
   }
 }
 
-function MissingImage({ src, label, isCover }: { src: string; label: string; isCover?: boolean }) {
+function MissingImage({ src, label }: { src: string; label: string }) {
   return (
     <span
       role="img"
@@ -58,9 +59,9 @@ function MissingImage({ src, label, isCover }: { src: string; label: string; isC
       data-preview-missing-image={src}
       className="block border border-dashed border-[var(--color-red)] bg-[rgba(104,19,28,0.08)] px-5 py-10 text-center text-[0.85rem] leading-[1.9] text-[var(--color-text)]"
     >
-      {isCover ? '無法讀取分支封面原圖' : '圖片衍生檔尚未產生'}：{src}
+      圖片衍生檔尚未產生：{src}
       <span className="mt-2 block text-[0.78rem] text-[var(--color-muted)]">
-        {isCover ? '請確認封面已提交到此分支，或稍後再試。' : '分支上的新圖片需等待建置產生衍生檔；合併並建置成功後會正常顯示。'}
+        分支上的新圖片需等待建置產生衍生檔；合併並建置成功後會正常顯示。
       </span>
     </span>
   );
@@ -112,7 +113,7 @@ function usePreviewOriginal(rel: string | null, branch: string) {
 
 /**
  * Render a committed original from the preview branch when the deployed
- * derivatives are missing or their match to the branch can't be proven.
+ * derivatives are missing.
  */
 function PreviewOriginalImage({
   rel,
@@ -121,8 +122,7 @@ function PreviewOriginalImage({
   alt,
   width,
   height,
-  title,
-  isCover
+  title
 }: {
   rel: string;
   branch: string;
@@ -131,7 +131,6 @@ function PreviewOriginalImage({
   width?: number;
   height?: number;
   title?: string;
-  isCover?: boolean;
 }) {
   const placeholderRef = useRef<HTMLSpanElement>(null);
   const [nearby, setNearby] = useState(false);
@@ -148,7 +147,7 @@ function PreviewOriginalImage({
   }, []);
 
   const { objectUrl, failed } = usePreviewOriginal(nearby ? rel : null, branch);
-  if (failed) return <MissingImage src={src} label={alt} isCover={isCover} />;
+  if (failed) return <MissingImage src={src} label={alt} />;
   if (!objectUrl) {
     return (
       <span
@@ -169,9 +168,7 @@ function PreviewOriginalImage({
         data-preview-original-badge={src}
         className="mt-2 block border-l-4 border-[var(--color-red)] pl-3 text-[0.78rem] leading-[1.9] text-[var(--color-muted)]"
       >
-        {isCover
-          ? '未處理原圖預覽：此為分支上的封面原始檔案。'
-          : '未處理原圖預覽：此為分支上的原始檔案，尚未產生響應式衍生檔；合併並建置成功後會改用最佳化圖片。'}
+        未處理原圖預覽：此為分支上的原始檔案，尚未產生響應式衍生檔；合併並建置成功後會改用最佳化圖片。
       </span>
     </span>
   );
@@ -201,37 +198,6 @@ function PreviewArticleImage({ src, alt = '', width, height, title, sizes }: Pre
   return <img src={src} alt={alt} title={title} width={width} height={height} className="h-auto max-w-full" loading="lazy" decoding="async" />;
 }
 
-function PreviewFigure({ caption, ...image }: PreviewImageProps & { caption?: string }) {
-  return (
-    <figure
-      className={`
-      article-figure
-      my-[3em]
-      [&_img]:h-auto
-      [&_img]:w-full
-      [&>figcaption]:mt-[0.8rem]
-      [&>figcaption]:text-right
-      [&>figcaption]:tracking-[0.1em]
-      [&>figcaption]:text-[var(--color-muted)]
-    `}
-    >
-      <PreviewArticleImage {...image} sizes={FIGURE_SIZES} />
-      {caption ? <figcaption>{caption}</figcaption> : null}
-    </figure>
-  );
-}
-
-function PreviewCover({ src, alt, branch }: { src: string; alt: string; branch: string }) {
-  // Editors replace covers at stable paths. The deployed manifest records
-  // paths, not content identity, so even a path hit may be a different cover.
-  const sourceRel = previewSourceRel(src);
-  if (sourceRel) {
-    return <PreviewOriginalImage rel={sourceRel} branch={branch} src={src} alt={alt} isCover />;
-  }
-  // eslint-disable-next-line @next/next/no-img-element -- Preserve unmanaged cover paths and their intrinsic dimensions.
-  return <img src={src} alt={alt} loading="eager" decoding="async" />;
-}
-
 function PreviewModel({ poster, ...props }: ComponentProps<typeof Model3D>) {
   const { branch, manifest } = useContext(PreviewMediaContext);
   const resolved = poster ? previewImageSet(poster, manifest) : null;
@@ -243,7 +209,7 @@ function PreviewModel({ poster, ...props }: ComponentProps<typeof Model3D>) {
 const previewComponents = {
   ...articleProseComponents,
   img: PreviewArticleImage,
-  Figure: PreviewFigure,
+  ...createArticleFigures(PreviewArticleImage),
   Callout,
   Model3D: PreviewModel
 };
@@ -417,18 +383,6 @@ export default memo(function PreviewRenderer({ slug, branch, parsed }: PreviewRe
           </div>
         </div>
       </header>
-
-      {data.cover ? (
-        <div
-          className={`
-          relative
-          mx-[var(--page-pad)]
-          overflow-hidden
-        `}
-        >
-          <PreviewCover src={data.cover} alt={data.coverAlt ?? data.title} branch={branch} />
-        </div>
-      ) : null}
 
       <ArticleProse data-preview-body>
         {compileError ? (

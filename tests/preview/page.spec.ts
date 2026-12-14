@@ -14,7 +14,7 @@
  * The opt-in GitHub test fetches the committed `example` article from
  * the public GitHub repo (branch `main`) and asserts the client renderer
  * produces the production structure: title, heading order,
- * Callout/Figure presence, cover, noindex, and the
+ * Callout/Figure presence, noindex, and the
  * saved-commits-only honesty note. Error states (missing slug, stalled
  * connection, malformed slug) are asserted in Traditional Chinese.
  */
@@ -429,10 +429,7 @@ test.describe('preview renders committed article like production', () => {
     await expect(article.locator('[data-preview-body] figure').first()).toBeVisible();
     await expect(article.locator('figure.article-model')).toHaveCount(0);
 
-    // Cover: either the committed original or the honest placeholder.
-    const coverImg = article.locator('img[alt="攝影社成員在戶外觀察拍攝場景"]');
-    const coverPlaceholder = article.locator('[data-preview-missing-image]');
-    await expect(coverImg.or(coverPlaceholder).first()).toBeVisible();
+    await expect(article.locator('img[alt="攝影社成員在戶外觀察拍攝場景"]')).toHaveCount(0);
 
     // Figure image: generated srcset or honest placeholder, never silent.
     const figureImg = article.locator('[data-preview-body] figure img[alt="不同光線條件下的攝影練習場景"]');
@@ -601,7 +598,7 @@ test.describe('preview original fallback (states 2 and 3)', () => {
     ].join(', ')).evaluate((element) => element.scrollIntoView({ behavior: 'instant', block: 'center' }));
   }
 
-  test('same-path replacement displays the cover from the requested branch', { tag: '@branch-preview' }, async ({ page }) => {
+  test('preview starts with the article body instead of a cover hero', { tag: '@branch-preview' }, async ({ page }) => {
     await stubFixtureMdx(page);
     await page.route(/articles\.manifest\.json$/, (route) =>
       route.fulfill({
@@ -613,18 +610,9 @@ test.describe('preview original fallback (states 2 and 3)', () => {
         }
       })
     );
-    await page.route(/\/contents\/assets\/articles\/example\/cover\.jpg\?ref=preview%2Fchanged-cover$/, (route) =>
-      route.fulfill({
-        contentType: 'image/png',
-        headers: { 'Access-Control-Allow-Origin': '*' },
-        body: Buffer.from(STUB_PNG_B64, 'base64')
-      })
-    );
-    await page.goto(`/preview?slug=${FIXTURE_SLUG}&branch=preview%2Fchanged-cover`);
-    await approachOriginal(page, FIXTURE_COVER);
-    const cover = page.getByRole('img', { name: '夾具封面替代文字說明' });
-    await expect(cover).toHaveAttribute('src', /^blob:/);
-    await expect.poll(() => cover.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(1);
+    await page.goto(`/preview?slug=${FIXTURE_SLUG}&branch=main`);
+    await expect(page.locator('[data-preview-body] figure')).toBeVisible();
+    await expect(page.locator('[data-preview-article] header + [data-preview-body]')).toHaveCount(1);
   });
 
   test('manifest row missing → versioned original img + badge, no placeholder', async ({ page }) => {
@@ -645,20 +633,12 @@ test.describe('preview original fallback (states 2 and 3)', () => {
     const article = page.locator(`[data-preview-article="${FIXTURE_SLUG}"]`);
     await expect(article).toBeVisible({ timeout: 60_000 });
     await expect(article.locator('h1')).toHaveText('原圖預覽夾具');
-    await approachOriginal(page, FIXTURE_COVER);
     await approachOriginal(page, FIXTURE_FIGURE);
 
-    // Cover + figure both render the unprocessed original as blob: URLs…
     const originalImgs = article.locator('img[src^="blob:"]');
-    await expect(originalImgs.first()).toBeVisible({ timeout: 60_000 });
-    for (const alt of ['夾具封面替代文字說明', '夾具圖片替代文字說明']) {
-      await expect(article.locator(`img[alt="${alt}"][src^="blob:"]`)).toBeVisible();
-    }
-    // …each with the honest unprocessed-original badge…
-    const badges = article.locator('[data-preview-original-badge]');
-    await expect(badges).toHaveCount(2);
+    await expect(article.locator('img[alt="夾具圖片替代文字說明"][src^="blob:"]')).toBeVisible({ timeout: 60_000 });
+    await expect(article.locator('[data-preview-original-badge]')).toHaveCount(1);
     await expect(article.locator('figure [data-preview-original-badge]')).toContainText('尚未產生響應式衍生檔');
-    await expect(article.locator(`[data-preview-original-badge="${FIXTURE_COVER}"]`)).toContainText('封面原始檔案');
     // …and no dashed placeholder anywhere on the page.
     await expect(article.locator('[data-preview-missing-image]')).toHaveCount(0);
     // Single source by definition: original imgs carry no srcset.
@@ -682,14 +662,11 @@ test.describe('preview original fallback (states 2 and 3)', () => {
     await page.goto(`/preview?slug=${FIXTURE_SLUG}&branch=main`);
     const article = page.locator(`[data-preview-article="${FIXTURE_SLUG}"]`);
     await expect(article).toBeVisible({ timeout: 60_000 });
-    await approachOriginal(page, FIXTURE_COVER);
     await approachOriginal(page, FIXTURE_FIGURE);
 
-    // Cover + figure both keep the honest placeholder…
     const placeholders = article.locator('[data-preview-missing-image]');
-    await expect(placeholders).toHaveCount(2, { timeout: 60_000 });
+    await expect(placeholders).toHaveCount(1, { timeout: 60_000 });
     await expect(article.locator('figure [data-preview-missing-image]')).toContainText('圖片衍生檔尚未產生');
-    await expect(article.locator(`[data-preview-missing-image="${FIXTURE_COVER}"]`)).toContainText('無法讀取分支封面原圖');
     await expect(article.locator('[data-preview-original-badge]')).toHaveCount(0);
   });
 });

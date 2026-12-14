@@ -31,7 +31,7 @@ type Node = {
 
 // Only registered article blocks opt in to typed literal props. Other JSX and
 // all executable MDX expressions still go through MDXRemote's default filter.
-const articleBlocks = new Set(['Figure', 'Callout', 'Model3D']);
+const articleBlocks = new Set(['Figure', 'ComparisonFigure', 'Callout', 'Model3D']);
 
 function isJsx(node: Node): boolean {
   return node.type === 'mdxJsxFlowElement' || node.type === 'mdxJsxTextElement';
@@ -114,7 +114,7 @@ type ArticleImageUse = {
   src: string | undefined;
   alt?: string;
   line: number;
-  kind: 'Figure' | 'Model3D poster' | 'Markdown image' | 'img';
+  kind: 'Figure' | 'ComparisonFigure' | 'Model3D poster' | 'Markdown image' | 'img';
 };
 
 function stringProp(props: ComponentUse['props'], name: string): string | undefined {
@@ -152,6 +152,11 @@ export async function inspectArticleBody(body: string): Promise<{ components: Co
         components.push({ name, line, props, spread });
         if (name === 'Figure' || name === 'img') {
           images.push({ src: stringProp(props, 'src'), alt: stringProp(props, 'alt'), line, kind: name });
+        } else if (name === 'ComparisonFigure') {
+          images.push(
+            { src: stringProp(props, 'leftSrc'), alt: stringProp(props, 'leftAlt'), line, kind: name },
+            { src: stringProp(props, 'rightSrc'), alt: stringProp(props, 'rightAlt'), line, kind: name }
+          );
         } else if (name === 'Model3D' && props.has('poster')) {
           images.push({ src: stringProp(props, 'poster'), line, kind: 'Model3D poster' });
         }

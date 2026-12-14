@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo } from 'react';
+import { isFigureSource } from '../../lib/figure-source';
 
 // Client-safe Figure preview for the Keystatic document editor (ContentView).
 // Must never import `node:*` or the server-only manifest helper: it renders
@@ -18,6 +19,8 @@ type EditorFigurePreviewProps = {
   src?: unknown;
   alt?: unknown;
   caption?: unknown;
+  source?: unknown;
+  label?: unknown;
 };
 
 function mimeFor(image: InMemoryImage): string {
@@ -32,7 +35,13 @@ function textOrUndefined(value: unknown): string | undefined {
   return typeof value === 'string' && value.length > 0 ? value : undefined;
 }
 
-export default function EditorFigurePreview({ src, alt, caption }: EditorFigurePreviewProps) {
+export function EditorCaption({ caption, source }: Pick<EditorFigurePreviewProps, 'caption' | 'source'>) {
+  const text = textOrUndefined(caption);
+  if (!text) return null;
+  return <figcaption>{isFigureSource(source) ? <a href={source} target="_blank" rel="noopener noreferrer">{text}</a> : text}</figcaption>;
+}
+
+export default function EditorFigurePreview({ src, alt, caption, source, label }: EditorFigurePreviewProps) {
   const inMemory = useMemo<InMemoryImage | null>(() => {
     if (src !== null && typeof src === 'object' && 'data' in src) {
       const data = (src as { data: unknown }).data;
@@ -69,16 +78,16 @@ export default function EditorFigurePreview({ src, alt, caption }: EditorFigureP
   const rawSrc = typeof src === 'string' && src.length > 0 ? src : null;
   const resolved = blobUrl ?? rawSrc;
   const altText = textOrUndefined(alt) ?? '';
-  const captionText = textOrUndefined(caption);
 
   if (!resolved) {
     return <span>尚未選擇圖片 / No image selected</span>;
   }
   return (
-    <figure>
+    <figure className="relative">
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img src={resolved} alt={altText} />
-      {captionText ? <figcaption>{captionText}</figcaption> : null}
+      {textOrUndefined(label) && <span className="absolute top-2 left-2 bg-black/80 px-2 py-1 text-sm text-white">{textOrUndefined(label)}</span>}
+      <EditorCaption caption={caption} source={source} />
     </figure>
   );
 }

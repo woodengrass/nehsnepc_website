@@ -7,7 +7,6 @@ import { MDXRemote } from 'next-mdx-remote/rsc';
 import { mdxComponents } from '@/components/mdx';
 import ArticleProse from '@/components/articles/ArticleProse';
 import ReadingProgress from '@/components/articles/ReadingProgress';
-import TutorialCover from '@/components/articles/TutorialCover';
 import { ARTICLE_LICENSE, ARTICLE_LICENSE_NOTICE } from '@/lib/article-license';
 import { articleMdxOptions } from '@/lib/article-mdx-options';
 import { getAdjacentArticles, getAllArticles, getArticle, getCategory } from '@/lib/content';
@@ -177,43 +176,6 @@ export default async function ArticlePage({ params }: { params: Promise<{ slug: 
           </div>
         </div>
       </header>
-
-      {article.cover ? (
-        <div className={`
-          relative
-          mx-[var(--page-pad)]
-          overflow-hidden
-          before:absolute
-          before:bottom-0
-          before:left-[33.333%]
-          before:top-0
-          before:z-[2]
-          before:w-px
-          before:bg-[rgba(240,238,232,0.35)]
-          after:absolute
-          after:bottom-0
-          after:left-[66.666%]
-          after:top-0
-          after:z-[2]
-          after:w-px
-          after:bg-[rgba(240,238,232,0.35)]
-        `}>
-          <TutorialCover
-            src={article.cover}
-            alt={article.coverAlt ?? article.title}
-            sizes="(max-width: 767px) calc(100vw - 2.4rem), calc(100vw - 2 * clamp(1.25rem, 4vw, 4.5rem))"
-            eager
-            className={`
-              aspect-[16/8]
-              w-full
-              grayscale-[0.6]
-              contrast-[1.12]
-              brightness-[0.8]
-              max-[767px]:aspect-[4/3]
-            `}
-          />
-        </div>
-      ) : null}
 
       <ArticleProse>
         <MDXRemote
