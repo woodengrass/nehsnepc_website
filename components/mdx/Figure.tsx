@@ -24,7 +24,6 @@ function FigureFrame({ caption, source, children }: Caption & { children: ReactN
   return (
     <figure className={`
       article-figure
-      my-[3em]
       [&_img]:h-auto
       [&_img]:w-full
       [&>figcaption]:mt-[0.8rem]
@@ -59,10 +58,10 @@ export function createArticleFigures(Image: ComponentType<ArticleImageProps & { 
     ];
     return (
       <FigureFrame caption={caption} source={source}>
-        <div className="relative left-1/2 grid w-[min(100vw,56rem)] -translate-x-1/2 grid-cols-2 items-start gap-1">
+        <div className="relative left-1/2 grid w-screen max-w-5xl -translate-x-1/2 grid-cols-2 items-start gap-1">
           {photos.map(({ side, src, alt, label }) => (
             <ComparisonImage key={side} label={label} alt={alt} enlarged={<Image src={src} alt={alt} sizes="96vw" />}>
-              <Image src={src} alt={alt} sizes="(max-width: 896px) 50vw, 446px" />
+              <Image src={src} alt={alt} sizes="calc(min(50vw, 32rem) - 2px)" />
             </ComparisonImage>
           ))}
         </div>

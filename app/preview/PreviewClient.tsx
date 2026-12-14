@@ -86,7 +86,7 @@ function PreviewInner() {
 
   return (
     <main data-preview-root lang="zh-TW" className="min-h-screen bg-[var(--color-bg)]">
-      <div className="mx-auto max-w-[760px] px-8 pb-10 pt-28 max-[767px]:px-[1.2rem] max-[767px]:pt-24">
+      <div className="mx-auto max-w-4xl px-8 pb-10 pt-28 max-[767px]:px-4 max-[767px]:pt-24">
         <p className="text-[0.64rem] uppercase tracking-[0.14em] text-[var(--color-muted)]">
           Preview／分支文章預覽（不列入索引）
         </p>
@@ -169,7 +169,7 @@ function PreviewInner() {
       {status.phase === 'ready' ? (
         <PreviewRenderer key={status.requestId} slug={status.slug} branch={status.branch} parsed={status.parsed} />
       ) : (
-        <nav aria-label="站內導覽" className="mx-auto max-w-[760px] px-8 pb-24 max-[767px]:px-[1.2rem]">
+        <nav aria-label="站內導覽" className="mx-auto max-w-4xl px-8 pb-12 max-[767px]:px-4 max-[767px]:pb-8">
           <Link href="/tutorial" className="underline underline-offset-4">
             返回文章索引
           </Link>

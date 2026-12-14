@@ -8,7 +8,7 @@
 import Link from 'next/link';
 import { Component, createContext, memo, useContext, useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react';
 
-import ArticleProse, { articleProseComponents } from '@/components/articles/ArticleProse';
+import ArticleProse, { articleProseComponents, FIGURE_SIZES } from '@/components/articles/ArticleProse';
 import { createArticleFigures } from '@/components/mdx/Figure';
 import Callout from '@/components/mdx/Callout';
 import Model3D from '@/components/mdx/Model3D';
@@ -67,7 +67,7 @@ function MissingImage({ src, label }: { src: string; label: string }) {
   );
 }
 
-function PreviewPicture({ set, alt, width, height, title, sizes = '(max-width: 767px) 100vw, 760px' }: { set: PreviewImageSet; alt: string; width?: number; height?: number; title?: string; sizes?: string }) {
+function PreviewPicture({ set, alt, width, height, title, sizes = FIGURE_SIZES }: { set: PreviewImageSet; alt: string; width?: number; height?: number; title?: string; sizes?: string }) {
   // eslint-disable-next-line @next/next/no-img-element -- Uses the generator's fallback and responsive variants.
   const image = <img src={set.fallbackSrc} alt={alt} title={title} width={set.width ?? width} height={set.height ?? height} className="h-auto max-w-full" loading="lazy" decoding="async" />;
   if (!set.widths.length) return image;
@@ -247,7 +247,7 @@ export default memo(function PreviewRenderer({ slug, branch, parsed }: PreviewRe
   return (
     <article data-preview-article={slug} data-preview-branch={branch}>
       {warnings.length > 0 ? (
-        <div role="note" aria-label="frontmatter 檢查" className="mx-auto max-w-[760px] px-8 max-[767px]:px-[1.2rem]">
+        <div role="note" aria-label="frontmatter 檢查" className="mx-auto max-w-4xl px-8 max-[767px]:px-4">
           <div className="border border-[var(--color-line)] border-l-[6px] border-l-[var(--color-red)] p-[1.4rem]">
             <p className="mb-[0.7rem] text-[0.64rem] uppercase tracking-[0.14em] text-[var(--color-muted)]">
               Frontmatter 注意（正式建置會失敗）
@@ -401,11 +401,11 @@ export default memo(function PreviewRenderer({ slug, branch, parsed }: PreviewRe
       <footer
         className={`
         mx-auto
-        max-w-[760px]
+        max-w-4xl
         px-8
-        pb-32
-        max-[767px]:px-[var(--page-pad)]
-        max-[767px]:pb-20
+        pb-12
+        max-[767px]:px-4
+        max-[767px]:pb-8
       `}
       >
         <p

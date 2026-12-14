@@ -187,11 +187,11 @@ export default async function ArticlePage({ params }: { params: Promise<{ slug: 
 
       <footer className={`
         mx-auto
-        max-w-[760px]
+        max-w-4xl
         px-8
-        pb-32
-        max-[767px]:px-[var(--page-pad)]
-        max-[767px]:pb-20
+        pb-12
+        max-[767px]:px-4
+        max-[767px]:pb-8
       `}>
         {older || newer ? (
           <nav
