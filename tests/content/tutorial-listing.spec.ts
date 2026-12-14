@@ -42,9 +42,10 @@ test('the featured category card has a wider cover and larger title than regular
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.goto('/tutorial/category/basic');
 
-  const featured = page.getByRole('article').filter({ has: page.getByRole('heading', { name: '曝光與亮度控制01' }) });
-  const regular = page.getByRole('article').filter({ has: page.getByRole('heading', { name: '格式範例文章' }) });
-  const cover = featured.getByText('NEPC', { exact: true });
+  const cards = page.getByRole('article');
+  const featured = cards.first();
+  const regular = cards.nth(1);
+  const cover = featured.locator('[class~="group/cover"]');
   await expect.poll(() => cover.evaluate((element) => {
     const { width, height } = element.getBoundingClientRect();
     return width / height;
