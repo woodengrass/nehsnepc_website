@@ -341,7 +341,7 @@ test.describe('preview renders committed article like production', () => {
 
   test('rendered structure matches the tutorial and article links stay readable', async ({ page, isMobile }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
-    const mdx = readFileSync('tests/fixtures/content/articles/light-study.mdx', 'utf8');
+    const mdx = readFileSync('content/articles/light-study.mdx', 'utf8');
     const bodyLinkHref = '#fixture-body-link';
     const bodyLinkText = '一般內文連結';
     const expectStyle = expect.configure({ soft: true, timeout: 3_000 });
