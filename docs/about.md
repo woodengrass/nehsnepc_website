@@ -14,6 +14,8 @@ The heading, station articles and afterword stay in the accessibility tree in re
 
 Scene photo textures prefer AVIF with WebP retry. Only the portal and main station photos are required before the scene can open; satellites load afterward, and the afterword logo is an independent DOM image. Rendering sleeps once camera and pointer motion settle and wakes for input, resize or new textures.
 
+The opaque portal can hide the tunnel only while it covers the entire view. Texture uploads are spread across frames independently of camera motion, including late satellite arrivals, so the first unobstructed frame need not initialize the whole gallery. This preparation never gates scrolling and ends with the scene.
+
 ## External Contracts
 
 The desktop focus HUD shows coordinates from an automatic `https://ipwho.is/` lookup after load, with fallback text on failure. There is no consent gate. The lookup is skipped on mobile and when reduced motion hides the HUD. That is a third-party privacy and availability dependency: review it whenever location behavior changes.
