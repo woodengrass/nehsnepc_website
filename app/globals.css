@@ -106,6 +106,14 @@
     background: var(--color-red);
   }
 
+  /* WebKit 的 RenderBlock::selectionGaps 會略過跨欄元素，只繪製文字反白。
+     目前全站沒有多欄排版；日後使用 columns 時需在欄內重設為 auto。 */
+  @supports (-webkit-nbsp-mode: space) {
+    * {
+      column-span: all;
+    }
+  }
+
   img {
     object-fit: cover;
   }
