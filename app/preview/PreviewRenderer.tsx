@@ -15,7 +15,7 @@ import Model3D from '@/components/mdx/Model3D';
 import { ARTICLE_LICENSE, ARTICLE_LICENSE_NOTICE } from '@/lib/article-license';
 import { getCategory } from '@/lib/article-settings';
 import { formatDate } from '@/lib/format';
-import { compilePreviewBody } from '@/lib/preview/pipeline';
+import { compilePreviewBody, type PreviewMdxModule } from '@/lib/preview/pipeline';
 import { fetchCommittedImageOriginal } from '@/lib/preview/github';
 import {
   loadPreviewManifest,
@@ -24,7 +24,7 @@ import {
   type PreviewImageSet,
   type PreviewManifest
 } from '@/lib/preview/manifest';
-import { previewReadingMinutes, type PreviewParsed } from '@/lib/preview/frontmatter';
+import type { PreviewParsed } from '@/lib/preview/frontmatter';
 
 type PreviewRendererProps = {
   slug: string;
@@ -231,8 +231,7 @@ const previewComponents = {
 };
 
 export default memo(function PreviewRenderer({ slug, branch, parsed }: PreviewRendererProps) {
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const [Content, setContent] = useState<React.ComponentType<any> | null>(null);
+  const [compiled, setCompiled] = useState<PreviewMdxModule | null>(null);
   const [manifest, setManifest] = useState<PreviewManifest | null>(null);
   const [manifestReady, setManifestReady] = useState(false);
   const [compileError, setCompileError] = useState<string | null>(null);
@@ -241,7 +240,7 @@ export default memo(function PreviewRenderer({ slug, branch, parsed }: PreviewRe
     let cancelled = false;
     compilePreviewBody(parsed.body).then(
       (module) => {
-        if (!cancelled) setContent(() => module.default);
+        if (!cancelled) setCompiled(module);
       },
       () => {
         if (!cancelled) setCompileError('文章內文編譯失敗，可能是 MDX 語法或元件用法錯誤；正式建置同樣會失敗。');
@@ -258,7 +257,7 @@ export default memo(function PreviewRenderer({ slug, branch, parsed }: PreviewRe
   }, [parsed]);
 
   const { data, warnings } = parsed;
-  const readingMinutes = previewReadingMinutes(parsed.body);
+  const Content = compiled?.default;
 
   return (
     <article data-preview-article={slug} data-preview-branch={branch}>
@@ -393,7 +392,7 @@ export default memo(function PreviewRenderer({ slug, branch, parsed }: PreviewRe
           `}
           >
             {data.date ? <span>{formatDate(data.date)}</span> : null}
-            <span>{readingMinutes} MIN READ</span>
+            {compiled && <span>{compiled.readingMinutes} MIN READ</span>}
             <span>{data.author}</span>
           </div>
         </div>

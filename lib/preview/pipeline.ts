@@ -10,18 +10,19 @@ import { serialize } from 'next-mdx-remote/serialize';
 import * as jsxDevRuntime from 'react/jsx-dev-runtime';
 import * as jsxRuntime from 'react/jsx-runtime';
 import { articleMdxOptions } from '../article-mdx-options';
+import { readingMinutes } from '../reading-minutes';
 
 export const PREVIEW_MDX_PIPELINE = {
   mdx: '3.1.1',
   remarkGfm: '4.0.1',
-  rehypeSlug: '6.0.0',
-  rehypeAutolinkHeadings: '7.1.0'
+  rehypeSlug: '6.0.0'
 } as const;
 
 /** Component names the MDX scope must provide — mirrors `mdxComponents` keys. */
 export const PREVIEW_COMPONENT_NAMES = ['Figure', 'ComparisonFigure', 'Callout', 'Model3D', 'a', 'table'] as const;
 
 export type PreviewMdxModule = {
+  readingMinutes: number;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   default: React.ComponentType<any>;
 };
@@ -36,5 +37,5 @@ export async function compilePreviewBody(body: string): Promise<PreviewMdxModule
   const { compiledSource } = await serialize(body, { mdxOptions: articleMdxOptions }, true);
   const runtime = process.env.NODE_ENV === 'production' ? jsxRuntime : jsxDevRuntime;
   const file = await run(compiledSource, runtime);
-  return { default: file.default as PreviewMdxModule['default'] };
+  return { default: file.default as PreviewMdxModule['default'], readingMinutes: readingMinutes(body) };
 }

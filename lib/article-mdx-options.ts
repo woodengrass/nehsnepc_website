@@ -1,5 +1,4 @@
 import { compile, type CompileOptions } from '@mdx-js/mdx';
-import rehypeAutolinkHeadings from 'rehype-autolink-headings';
 import rehypeSlug from 'rehype-slug';
 import remarkGfm from 'remark-gfm';
 
@@ -20,6 +19,7 @@ type Attribute = {
 
 type Node = {
   type: string;
+  tagName?: string;
   children?: Node[];
   name?: string | null;
   attributes?: Attribute[];
@@ -98,9 +98,21 @@ function rehypeTypedArticleProps() {
   });
 }
 
+function rehypePlainHeadings() {
+  return (tree: Node) => visit(tree, (node) => {
+    if (!node.tagName || !/^h[1-6]$/.test(node.tagName)) return;
+    visit(node, (parent) => {
+      if (!parent.children) return;
+      parent.children = parent.children.flatMap((child) =>
+        child.tagName === 'a' || (isJsx(child) && child.name === 'a') ? child.children ?? [] : [child]
+      );
+    });
+  });
+}
+
 export const articleMdxOptions = {
   remarkPlugins: [remarkGfm, remarkLiteralArticleProps],
-  rehypePlugins: [rehypeSlug, [rehypeAutolinkHeadings, { behavior: 'wrap' }], rehypeTypedArticleProps]
+  rehypePlugins: [rehypeSlug, rehypePlainHeadings, rehypeTypedArticleProps]
 } satisfies Pick<CompileOptions, 'remarkPlugins' | 'rehypePlugins'>;
 
 type ComponentUse = {

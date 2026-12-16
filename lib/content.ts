@@ -8,6 +8,7 @@ import { parseArticleFrontmatter } from './article-frontmatter';
 import { CATEGORY_IDS, isIsoCalendarDate } from './article-settings';
 import type { CategoryId } from './article-settings';
 import { isUrlSafeSlug } from './content-contract';
+import { readingMinutes } from './reading-minutes';
 
 export { CATEGORIES, getCategory, isCategoryId } from './article-settings';
 export type { CategoryId };
@@ -33,13 +34,7 @@ export type Article = ArticleMeta & { content: string };
 
 const ARTICLES_DIR = path.join(process.cwd(), 'content', 'articles');
 
-const CJK_PATTERN = /[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]/g;
-
-export function readingMinutes(text: string): number {
-  const cjkCharacters = (text.match(CJK_PATTERN) ?? []).length;
-  const latinWords = (text.replace(CJK_PATTERN, ' ').match(/[A-Za-z0-9'_-]+/g) ?? []).length;
-  return Math.max(1, Math.round(cjkCharacters / 400 + latinWords / 220));
-}
+export { readingMinutes };
 
 const readArticle = cache(function readArticle(fileName: string): { meta: ArticleMeta; content: string } | null {
   const slug = fileName.replace(/\.mdx?$/, '');

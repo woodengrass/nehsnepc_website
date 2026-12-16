@@ -30,7 +30,7 @@ Legacy article media paths were fully migrated to managed `/images/generated/art
 
 Two paths, same contract. Browser editor: follow `/admin` with repository write access. In the Keystatic branch dialog enter just the GitHub username; Keystatic adds `preview/`. Save with draft on, check the saved article in `/preview`, then turn draft off and save on the same branch before opening the PR. Wait for `Project checks` and review the Vercel deployment preview, squash merge, and verify the production deployment and article.
 
-Hand editing: use [a published article](../content/articles/subject-hierarchy.mdx) as a guide. Start `content/articles/<slug>.mdx` with a URL-safe slug and draft on. Use registered components, place sources under `assets/articles/<slug>/`, then run validation, generate images, set draft false before opening the PR, and verify index, category, detail, mobile, heading anchors, metadata, sitemap, and RSS.
+Hand editing: use [a published article](../content/articles/subject-hierarchy.mdx) as a guide. Start `content/articles/<slug>.mdx` with a URL-safe slug and draft on. Use registered components, place sources under `assets/articles/<slug>/`, then run validation, generate images, set draft false before opening the PR, and verify index, category, detail, mobile, non-clickable headings, metadata, sitemap, and RSS.
 
 ## Change Rule
 

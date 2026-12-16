@@ -152,13 +152,6 @@ export function parseYamlSubset(source: string): { record: Record<string, unknow
   return { record, exotic };
 }
 
-/** Client reading-time twin of `readingMinutes` in `lib/content.ts` (CJK/400 + latin/220, min 1). */
-export function previewReadingMinutes(text: string): number {
-  const cjk = (text.match(/[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]/g) ?? []).length;
-  const latin = (text.replace(/[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]/g, ' ').match(/[A-Za-z0-9'_-]+/g) ?? []).length;
-  return Math.max(1, Math.round(cjk / 400 + latin / 220));
-}
-
 /**
  * Split raw file text into frontmatter + body and validate.
  * Never throws for content problems: fatal-shape issues become warnings and

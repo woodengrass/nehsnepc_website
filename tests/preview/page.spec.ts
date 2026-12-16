@@ -29,9 +29,7 @@ function renderedStructure(body: Locator) {
     headings: [...element.querySelectorAll('h2, h3, h4')].map((heading) => ({
       tag: heading.tagName,
       text: heading.textContent,
-      id: heading.id,
-      anchor: heading.querySelector('a')?.getAttribute('href'),
-      anchorText: heading.querySelector('a')?.textContent
+      id: heading.id
     })),
     callouts: [...element.querySelectorAll('aside[data-type]')].map((aside) => aside.getAttribute('data-type')),
     images: [...element.querySelectorAll('figure img')].map((img) => img.getAttribute('alt')),
@@ -356,15 +354,13 @@ test.describe('preview renders committed article like production', () => {
     const tutorialBody = page.getByRole('heading', { name: EXPECTED_H2[0], exact: true }).locator('..');
     await expect(tutorialBody.locator('h2')).toHaveText(EXPECTED_H2);
     const tutorial = await renderedStructure(tutorialBody);
-    for (const { id, text, anchor, anchorText } of tutorial.headings) {
+    for (const { id } of tutorial.headings) {
       expect(id).not.toBe('');
-      expect(anchor).toBe(`#${id}`);
-      expect(anchorText).toBe(text);
     }
     expect(tutorial.callouts).toHaveLength(2);
     expect(tutorial.images).toHaveLength(1);
     expect(tutorial.tableRows.length).toBeGreaterThan(1);
-    await expectReadableHeadingLinks(tutorialBody);
+    await expectPlainHeadings(tutorialBody);
 
     await page.goto('/preview?slug=light-study&branch=main');
     const previewBody = page.locator('[data-preview-body]');
@@ -373,11 +369,12 @@ test.describe('preview renders committed article like production', () => {
       ...tutorial,
       links: [...tutorial.links, bodyLinkHref]
     });
-    await expectReadableHeadingLinks(previewBody);
+    await expectPlainHeadings(previewBody);
 
     const bodyLink = previewBody.getByRole('link', { name: bodyLinkText, exact: true });
     const bodyLinkColor = await bodyLink.evaluate((link) => getComputedStyle(link).color);
-    await previewBody.locator('h2 > a').last().focus();
+    await bodyLink.focus();
+    await page.keyboard.press('Shift+Tab');
     await page.keyboard.press('Tab');
     await expect(bodyLink).toBeFocused();
     await expectActiveLinkStyle(bodyLink, bodyLinkColor, 'body link on keyboard focus');
@@ -385,18 +382,13 @@ test.describe('preview renders committed article like production', () => {
     await hoverOrTap(bodyLink);
     await expectActiveLinkStyle(bodyLink, bodyLinkColor, 'body link on hover or tap');
 
-    async function expectReadableHeadingLinks(body: Locator) {
-      const links = body.locator('h2 > a');
-      const firstLink = links.first();
-      const normalColor = await firstLink.evaluate((link) => getComputedStyle(link).color);
-      await hoverOrTap(firstLink);
-      await expectActiveLinkStyle(firstLink, normalColor, 'heading link on hover or tap');
-
-      await firstLink.focus();
-      await page.keyboard.press('Tab');
-      const nextLink = links.nth(1);
-      await expect(nextLink).toBeFocused();
-      await expectActiveLinkStyle(nextLink, normalColor, 'heading link on keyboard focus');
+    async function expectPlainHeadings(body: Locator) {
+      const headings = body.locator('h1, h2, h3, h4, h5, h6');
+      expect(await headings.locator('a').count()).toBe(0);
+      const first = headings.first();
+      await hoverOrTap(first);
+      await expect(first).not.toHaveCSS('cursor', 'pointer');
+      await expect(first).toHaveCSS('text-decoration-line', 'none');
     }
 
     async function hoverOrTap(link: Locator) {
@@ -440,10 +432,9 @@ test.describe('preview renders committed article like production', () => {
     const figurePlaceholder = article.locator('[data-preview-body] [data-preview-missing-image]');
     await expect(figureImg.or(figurePlaceholder).first()).toBeVisible();
 
-    // Production GFM + autolink behavior: table renders, headings carry anchors.
+    // Production GFM and plain headings.
     await expect(article.locator('[data-preview-body] table')).toBeVisible();
-    const firstH2Link = article.locator('[data-preview-body] h2 a').first();
-    await expect(firstH2Link).toHaveAttribute('href', /#/);
+    await expect(article.locator('[data-preview-body] :is(h1,h2,h3,h4,h5,h6) a')).toHaveCount(0);
 
     // Noindex + honesty note + preview provenance footer.
     await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content', /noindex/);

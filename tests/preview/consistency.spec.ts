@@ -5,7 +5,7 @@ import path from 'node:path';
 
 import { getAllArticles, getArticle } from '../../lib/content';
 import { articleImageSet } from '../../lib/article-images';
-import { parsePreviewMdx, previewReadingMinutes } from '../../lib/preview/frontmatter';
+import { parsePreviewMdx } from '../../lib/preview/frontmatter';
 import { previewImageSet, previewSourceRel } from '../../lib/preview/manifest';
 import {
   PREVIEW_ORIGINAL_BUDGET_BYTES,
@@ -13,7 +13,7 @@ import {
   fetchCommittedImageOriginal,
   isSafeOriginalRel
 } from '../../lib/preview/github';
-import { readingMinutes } from '../../lib/content';
+import { compilePreviewBody } from '../../lib/preview/pipeline';
 
 const ROOT = process.cwd();
 
@@ -31,7 +31,7 @@ test.describe('preview parse parity: server vs client', () => {
   });
 
   for (const slug of slugs) {
-    test(`slug ${slug}: frontmatter + body + reading time match`, () => {
+    test(`slug ${slug}: frontmatter + body + reading time match`, async () => {
       const server = getArticle(slug);
       expect(server).not.toBeNull();
       if (!server) return;
@@ -49,7 +49,7 @@ test.describe('preview parse parity: server vs client', () => {
       expect(client.data.draft).toBe(server.draft);
       expect(client.data.author).toBe(server.author);
       expect(client.body).toBe(server.content);
-      expect(previewReadingMinutes(client.body)).toBe(readingMinutes(server.content));
+      expect((await compilePreviewBody(client.body)).readingMinutes).toBe(server.readingMinutes);
     });
   }
 });
