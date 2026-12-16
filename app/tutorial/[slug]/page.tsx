@@ -79,9 +79,9 @@ export default async function ArticlePage({ params }: { params: Promise<{ slug: 
       <header className={`
         grid
         grid-cols-12
-        [padding:5rem_var(--page-pad)_3.5rem]
+        [padding:5rem_var(--page-pad)_1.5rem]
         max-[767px]:block
-        max-[767px]:[padding-bottom:2.5rem]
+        max-[767px]:[padding-bottom:1.5rem]
       `}>
         <div className={`
           col-[1/13]

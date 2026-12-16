@@ -15,8 +15,6 @@ export default function ArticleProse({ children, ...props }: ArticleProseProps) 
     <div {...props} className={`
       mx-auto
       max-w-[65rem]
-      border-x
-      border-[var(--color-line-soft)]
       px-8
       pt-6
       pb-12
@@ -115,7 +113,6 @@ export default function ArticleProse({ children, ...props }: ArticleProseProps) 
       [&_td]:text-left
       [&_:is(.article-figure,.article-model)]:my-8
       [&_:is(.article-figure,.article-model)>figcaption]:text-sm
-      max-[767px]:border-0
       max-[767px]:px-4
       max-[767px]:pt-4
       max-[767px]:pb-8
