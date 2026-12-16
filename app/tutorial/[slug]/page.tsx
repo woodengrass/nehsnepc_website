@@ -101,7 +101,6 @@ export default async function ArticlePage({ params }: { params: Promise<{ slug: 
           <Link href="/tutorial" className="flex min-h-11 items-center py-2 text-sm hover:underline">
             Tutorial / 文章索引
           </Link>
-          <span className="text-right">Scroll to read / 向下閱讀</span>
         </div>
         <div className={`
           col-[1/9]
