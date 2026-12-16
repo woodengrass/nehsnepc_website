@@ -18,8 +18,10 @@ docker run --rm --init --ipc=host --platform linux/amd64 \
     cd "$HOME"
     tar -C /source --exclude=.git --exclude=.agent --exclude=node_modules --exclude=.next \
       --exclude=test-results --exclude="./tests/golden" --exclude=".env*" --exclude="*.tsbuildinfo" \
+      --exclude="./content/articles" --exclude="./assets/articles" \
       --exclude="./public/images/generated/articles" --exclude="./public/images/generated/articles.manifest.json" \
       -cf - . | tar -xf -
+    cp -R tests/fixtures/content tests/fixtures/assets .
     npm exec --yes --package=node@24.21.0 --package=pnpm@10.15.1 -- bash -euc '"'"'
       pnpm install --frozen-lockfile
       NODE_OPTIONS="--import=$PWD/tests/visual/fixed-build-date.mjs" pnpm build

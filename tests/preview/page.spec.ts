@@ -11,7 +11,7 @@
  * fails with the quota message, the app is fine — wait for the hourly reset
  * and re-run; do NOT "fix" it by weakening assertions.
  *
- * The opt-in GitHub test fetches the committed `example` article from
+ * The opt-in GitHub test fetches the committed light-study fixture from
  * the public GitHub repo (branch `main`) and asserts the client renderer
  * produces the production structure: title, heading order,
  * Callout/Figure presence, noindex, and the
@@ -22,7 +22,7 @@ import { readFileSync } from 'node:fs';
 import { Document, NodeIO } from '@gltf-transform/core';
 import { expect, test, type Locator, type Page, type Route } from '@playwright/test';
 
-const EXPECTED_H2 = ['這篇文章適合誰？', '先理解一個核心觀念', '拍攝步驟', '設定參考', '延伸練習', '結語'];
+const EXPECTED_H2 = ['觀察光線', '比較陰影', '記錄設定', '回顧'];
 
 function renderedStructure(body: Locator) {
   return body.evaluate((element) => ({
@@ -341,18 +341,18 @@ test.describe('preview renders committed article like production', () => {
 
   test('rendered structure matches the tutorial and article links stay readable', async ({ page, isMobile }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
-    const mdx = readFileSync('content/articles/example.mdx', 'utf8');
+    const mdx = readFileSync('tests/fixtures/content/articles/light-study.mdx', 'utf8');
     const bodyLinkHref = '#fixture-body-link';
     const bodyLinkText = '一般內文連結';
     const expectStyle = expect.configure({ soft: true, timeout: 3_000 });
-    await page.route('https://api.github.com/**/contents/content/articles/example.mdx?*', (route) =>
+    await page.route('https://api.github.com/**/contents/content/articles/light-study.mdx?*', (route) =>
       route.fulfill({
         contentType: 'text/plain; charset=utf-8',
         headers: { 'Access-Control-Allow-Origin': '*' },
         body: `${mdx}\n\n[${bodyLinkText}](${bodyLinkHref})\n`
       })
     );
-    await page.goto('/tutorial/example');
+    await page.goto('/tutorial/light-study');
     const tutorialBody = page.getByRole('heading', { name: EXPECTED_H2[0], exact: true }).locator('..');
     await expect(tutorialBody.locator('h2')).toHaveText(EXPECTED_H2);
     const tutorial = await renderedStructure(tutorialBody);
@@ -366,7 +366,7 @@ test.describe('preview renders committed article like production', () => {
     expect(tutorial.tableRows.length).toBeGreaterThan(1);
     await expectReadableHeadingLinks(tutorialBody);
 
-    await page.goto('/preview?slug=example&branch=main');
+    await page.goto('/preview?slug=light-study&branch=main');
     const previewBody = page.locator('[data-preview-body]');
     await expect(previewBody.locator('h2')).toHaveText(EXPECTED_H2);
     expect(await renderedStructure(previewBody)).toEqual({
@@ -416,12 +416,16 @@ test.describe('preview renders committed article like production', () => {
   // LIVE-ONLY (quota-dependent): the single live happy-path test in this
   // file. Hits the real api.github.com; fails with the honest zh-TW quota
   // message (not an app bug) when the 60/hr unauthenticated quota is spent.
-  test('renders the example article fetched from GitHub main', { tag: '@live' }, async ({ page }) => {
-    await page.goto('/preview?slug=example&branch=main');
-    const article = page.locator('[data-preview-article="example"]');
+  test('renders the fixture fetched from GitHub main', { tag: '@live' }, async ({ page }) => {
+    // Keep the real GitHub request, headers and ref; only relocate the content root.
+    await page.route('https://api.github.com/**/contents/content/articles/light-study.mdx?ref=main', (route) =>
+      route.continue({ url: route.request().url().replace('/contents/content/', '/contents/tests/fixtures/content/') })
+    );
+    await page.goto('/preview?slug=light-study&branch=main');
+    const article = page.locator('[data-preview-article="light-study"]');
     await expect(article).toBeVisible({ timeout: 60_000 });
 
-    await expect(article.locator('h1')).toHaveText('格式範例文章');
+    await expect(article.locator('h1')).toHaveText('光線練習：觀察陰影的方向');
     await expect(article.locator('[data-preview-body] h2')).toHaveText(EXPECTED_H2);
 
     // Same component census as the committed source: 2 Callouts, 1 Figure, no Model3D.
@@ -528,7 +532,7 @@ test.describe('preview renders committed article like production', () => {
       /\/contents\/content\/articles\//,
       () => new Promise<never>(() => {})
     );
-    await page.goto('/preview?slug=example&branch=main');
+    await page.goto('/preview?slug=stalled&branch=main');
     const alert = page.locator('[data-preview-root] [role="alert"]');
     await expect(alert).toContainText('讀取失敗', { timeout: 60_000 });
     await expect(alert).toContainText('逾時');
@@ -548,9 +552,8 @@ test.describe('preview renders committed article like production', () => {
 
 test.describe('preview original fallback (states 2 and 3)', () => {
   const FIXTURE_SLUG = 'preview-original-fixture';
-  const FIXTURE_COVER = '/images/generated/articles/example/cover.jpg';
-  const FIXTURE_FIGURE =
-    '/images/generated/articles/example/6e249790-f77e-4889-b9c8-808725921dc1-contact-bg.jpg';
+  const FIXTURE_COVER = '/images/generated/articles/light-study/cover.jpg';
+  const FIXTURE_FIGURE = '/images/generated/articles/light-study/scene.jpg';
   const FIXTURE_MDX = [
     '---',
     'title: 原圖預覽夾具',
@@ -604,7 +607,7 @@ test.describe('preview original fallback (states 2 and 3)', () => {
       route.fulfill({
         json: {
           items: {
-            'example/cover.jpg': { widths: [640] },
+            'light-study/cover.jpg': { widths: [640] },
             [FIXTURE_FIGURE.replace('/images/generated/articles/', '')]: { widths: [640] }
           }
         }

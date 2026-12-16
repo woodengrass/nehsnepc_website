@@ -11,6 +11,7 @@ const BASE_URL = `http://localhost:${PORT}`;
 export default defineConfig({
   testDir: './tests',
   testMatch: [
+    '**/preview/consistency.spec.ts',
     '**/preview/page.spec.ts',
     '**/tools/exposure-calculator.spec.ts',
     '**/navigation/site-menu.spec.ts',
@@ -25,7 +26,7 @@ export default defineConfig({
   reporter: [['list'], ['json', { outputFile: '.agent/evidence/preview-branch/preview-page-report.json' }]],
   projects: [
     { name: 'desktop', use: { ...devices['Desktop Chrome'], viewport: { width: 1280, height: 900 } } },
-    { name: 'mobile', testIgnore: '**/content/tutorial-listing.spec.ts', use: { ...devices['Pixel 7'], viewport: { width: 390, height: 844 } } }
+    { name: 'mobile', testIgnore: ['**/content/tutorial-listing.spec.ts', '**/preview/consistency.spec.ts'], use: { ...devices['Pixel 7'], viewport: { width: 390, height: 844 } } }
   ],
   webServer: {
     command: `node scripts/dev_with_article_images.mjs --port ${PORT}`,

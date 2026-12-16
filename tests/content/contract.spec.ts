@@ -25,9 +25,9 @@ test.describe('article contract', () => {
   });
 
   test('validates slug and calendar boundaries', () => {
-    expect(isUrlSafeSlug('example')).toBe(true);
-    expect(isUrlSafeSlug('exposure_and_brightness')).toBe(true);
-    expect(isUrlSafeSlug('Example')).toBe(false);
+    expect(isUrlSafeSlug('portrait')).toBe(true);
+    expect(isUrlSafeSlug('light_and_shadow')).toBe(true);
+    expect(isUrlSafeSlug('Portrait')).toBe(false);
     expect(isUrlSafeSlug('has space')).toBe(false);
     expect(isIsoCalendarDate('2026-09-02')).toBe(true);
     expect(isIsoCalendarDate('2026-02-30')).toBe(false);

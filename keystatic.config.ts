@@ -27,7 +27,7 @@ const storage = isLocalAdmin ? ({ kind: 'local' } as const) : githubStorage(EXPE
 // - Article blocks mirror the props/defaults of `components/mdx/*`
 //   so serialized MDX round-trips through the existing pipeline.
 // - `title` is the slug field: frontmatter holds the display name (string),
-//   the filename holds the slug — matching the current `example`/`exposure_and_brightness` shape.
+//   the filename holds the slug.
 // - Article image fields write versioned sources DIRECTLY under
 //   `assets/articles/<entry-slug>/` and serialize public paths under
 //   `/images/generated/articles/<entry-slug>/`: the prebuild/dev

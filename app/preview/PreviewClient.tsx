@@ -58,7 +58,7 @@ function PreviewInner() {
     const cleanSlug = slug.trim();
     const cleanBranch = branch.trim() || PREVIEW_DEFAULT_BRANCH;
     if (!cleanSlug) {
-      setStatus({ phase: 'error', message: '請輸入 slug。', detail: '例如：example' });
+      setStatus({ phase: 'error', message: '請輸入 slug。', detail: '例如：subject-hierarchy' });
       return;
     }
     setStatus({ phase: 'loading', slug: cleanSlug, branch: cleanBranch });
@@ -106,7 +106,7 @@ function PreviewInner() {
             <input
               value={slugInput}
               onChange={(event) => setSlugInput(event.target.value)}
-              placeholder="example"
+              placeholder="subject-hierarchy"
               autoComplete="off"
               spellCheck={false}
               aria-label="文章 slug"
@@ -161,7 +161,7 @@ function PreviewInner() {
         ) : null}
         {status.phase === 'idle' ? (
           <p className="py-16 text-[1rem] leading-[1.9] text-[var(--color-muted)]">
-            輸入 slug 與分支後載入；也可直接用網址參數開啟，例如 `/preview?slug=example&amp;branch=main`。
+            輸入 slug 與分支後載入；也可直接用網址參數開啟，例如 `/preview?slug=subject-hierarchy&amp;branch=main`。
           </p>
         ) : null}
       </div>
