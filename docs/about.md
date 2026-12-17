@@ -16,6 +16,8 @@ Scene photo textures prefer AVIF with WebP retry. Only the portal and main stati
 
 The opaque portal can hide the tunnel only while it covers the entire view. Texture uploads are spread across frames independently of camera motion, including late satellite arrivals, so the first unobstructed frame need not initialize the whole gallery. This preparation never gates scrolling and ends with the scene.
 
+Camera waypoints define framing, not pauses. The path carries velocity through intermediate points without overshooting them; scroll damping and station snapping control when the camera rests. Extra fragments for the final gathering appear after the turn to keep the reading stations clear.
+
 ## External Contracts
 
 The desktop focus HUD shows coordinates from an automatic `https://ipwho.is/` lookup after load, with fallback text on failure. There is no consent gate. The lookup is skipped on mobile and when reduced motion hides the HUD. That is a third-party privacy and availability dependency: review it whenever location behavior changes.
