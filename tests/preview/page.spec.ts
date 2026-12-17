@@ -162,6 +162,35 @@ test.describe('branch preview submissions', () => {
     await expect(page.getByRole('alert').filter({ hasText: '逾時' })).toHaveCount(0);
   });
 
+  test('comparison photos show focus for keyboard use but not when reopened by pointer', async ({ page, hasTouch }) => {
+    await page.route(ARTICLE_REQUEST, (route) => fulfillArticle(route, fixture(
+      `<ComparisonFigure leftSrc="${PHOTO_PATH}" leftAlt="左圖" leftLabel="A" rightSrc="${PHOTO_PATH}" rightAlt="右圖" rightLabel="B" />`
+    )));
+    await page.route(/articles\.manifest\.json$/, (route) => route.fulfill({ json: { items: {} } }));
+    await page.route(PHOTO_REQUEST, (route) => route.fulfill({
+      contentType: 'image/png', headers: CORS, body: Buffer.from(STUB_PNG_B64, 'base64')
+    }));
+    await page.goto('/preview?slug=photo');
+    const photo = page.getByRole('button', { name: '放大A：左圖' });
+    const close = page.getByRole('dialog').getByRole('button');
+    await photo.press('Enter');
+    await expect(close).toBeFocused();
+    await expect(close).toHaveCSS('outline-style', 'solid');
+    await page.keyboard.press('Escape');
+    await expect(photo).toBeFocused();
+    await expect(photo).toHaveCSS('outline-style', 'solid');
+
+    if (hasTouch) await photo.tap();
+    else await photo.click();
+    await expect(close).toBeFocused();
+    await expect(close).toHaveCSS('outline-style', 'none', { timeout: 1000 });
+    await expect(close).toHaveAccessibleName('關閉');
+    if (hasTouch) await close.tap();
+    else await close.click();
+    await expect(photo).toBeFocused();
+    await expect(photo).toHaveCSS('outline-style', 'none');
+  });
+
   test('a distant original waits until nearby', async ({ page }) => {
     await page.route(ARTICLE_REQUEST, (route) => fulfillArticle(route, fixture(
       `${FAR_CONTENT}<Figure src="${PHOTO_PATH}" alt="分支原圖" />`
