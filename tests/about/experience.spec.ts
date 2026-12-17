@@ -39,6 +39,27 @@ test('the server-rendered story scrolls past the hero and its exit link can be c
   }
 });
 
+test('the projected afterword reaches its natural size before handing off on a short screen', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await openCamera(page);
+  await focusCamera(page);
+  await expect(page.locator('.obscura')).toHaveClass(/\bis-archive-3d\b/);
+  const paper = page.locator('.obscura-afterword');
+  const end = await paper.evaluate((element) => {
+    const top = element.getBoundingClientRect().top + scrollY;
+    window.scrollTo({ top: top - 10, behavior: 'instant' });
+    return top;
+  });
+  await expect(paper).toHaveClass(/\bis-projecting\b/);
+  await expect.poll(() => paper.evaluate((element) => {
+    const rect = element.getBoundingClientRect();
+    return Math.max(Math.abs(rect.top), Math.abs(rect.height - element.offsetHeight));
+  })).toBeLessThan(1);
+  await page.evaluate((top) => window.scrollTo({ top, behavior: 'instant' }), Math.ceil(end));
+  await expect(paper).toHaveClass(/\bis-exit-settled\b/);
+  expect(Math.abs(await paper.evaluate((element) => element.getBoundingClientRect().top))).toBeLessThan(1);
+});
+
 for (const viewport of [{ width: 320, height: 568 }, { width: 812, height: 375 }]) {
   test(`the animated exit links are reachable at ${viewport.width}×${viewport.height}`, async ({ page }) => {
     await page.setViewportSize(viewport);
