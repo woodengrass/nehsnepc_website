@@ -7,14 +7,23 @@ type Props = { label: string; alt: string; children: ReactNode; enlarged: ReactN
 export default function ComparisonImage({ label, alt, children, enlarged }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [open, setOpen] = useState(false);
+  const [pointerFocus, setPointerFocus] = useState(false);
 
   return (
-    <div className="min-w-0">
+    <div
+      className={`min-w-0 ${pointerFocus ? '[&_button]:outline-none!' : ''}`}
+      // WebKit marks both native dialog focus transfers as :focus-visible even for taps.
+      onClickCapture={(event) => setPointerFocus(event.detail > 0)}
+      onKeyDownCapture={() => setPointerFocus(false)}
+    >
       <button
         type="button"
         className="relative block w-full cursor-zoom-in"
         aria-label={`放大${label}：${alt}`}
         aria-haspopup="dialog"
+        onBlur={() => {
+          if (!dialog.current?.open) setPointerFocus(false);
+        }}
         onClick={(event) => {
           // Safari doesn't focus a tapped button; give the dialog a return target.
           event.currentTarget.focus({ preventScroll: true });
@@ -28,14 +37,21 @@ export default function ComparisonImage({ label, alt, children, enlarged }: Prop
       <dialog
         ref={dialog}
         aria-label={`${label}：${alt}`}
-        className="m-auto w-[96vw] max-w-none bg-transparent backdrop:bg-black/90 [&_img]:max-h-[85dvh] [&_img]:object-contain"
+        className="m-auto w-[96vw] max-w-none overflow-visible bg-transparent backdrop:bg-black/90 [&_img]:max-h-[calc(100dvh-8.5rem)] [&_img]:object-contain"
         onClose={() => setOpen(false)}
         onClick={(event) => {
           if (event.target === event.currentTarget) event.currentTarget.close();
         }}
       >
-        <form method="dialog" className="ml-auto w-fit">
-          <button className="cursor-pointer bg-[var(--color-paper)] px-4 py-2">關閉 ×</button>
+        <form method="dialog" className="fixed top-4 right-[var(--page-pad)]">
+          <button
+            aria-label="關閉"
+            className="grid size-11 cursor-pointer place-items-center text-[var(--color-paper)] focus-visible:outline-current!"
+          >
+            <svg aria-hidden="true" width="32" height="32" viewBox="0 0 32 32" stroke="currentColor" strokeWidth="2">
+              <path d="M5 5 27 27M27 5 5 27" />
+            </svg>
+          </button>
         </form>
         {open && enlarged}
       </dialog>
