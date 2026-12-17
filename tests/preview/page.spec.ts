@@ -162,7 +162,7 @@ test.describe('branch preview submissions', () => {
     await expect(page.getByRole('alert').filter({ hasText: '逾時' })).toHaveCount(0);
   });
 
-  test('comparison photos show focus for keyboard use but not when reopened by pointer', async ({ page, hasTouch }) => {
+  test('comparison photos cover the menu and show focus only for keyboard use', async ({ page, hasTouch }) => {
     await page.route(ARTICLE_REQUEST, (route) => fulfillArticle(route, fixture(
       `<ComparisonFigure leftSrc="${PHOTO_PATH}" leftAlt="左圖" leftLabel="A" rightSrc="${PHOTO_PATH}" rightAlt="右圖" rightLabel="B" />`
     )));
@@ -173,6 +173,9 @@ test.describe('branch preview submissions', () => {
     await page.goto('/preview?slug=photo');
     const photo = page.getByRole('button', { name: '放大A：左圖' });
     const close = page.getByRole('dialog').getByRole('button');
+    const menu = page.getByRole('button', { name: '開啟選單' });
+    await expect(menu).toBeVisible();
+    const clip = (await menu.boundingBox())!;
     await photo.press('Enter');
     await expect(close).toBeFocused();
     await expect(close).toHaveCSS('outline-style', 'solid');
@@ -185,10 +188,19 @@ test.describe('branch preview submissions', () => {
     await expect(close).toBeFocused();
     await expect(close).toHaveCSS('outline-style', 'none', { timeout: 1000 });
     await expect(close).toHaveAccessibleName('關閉');
+    // A covered button still has a layout box. Hiding it must not change any visible pixels.
+    const corner = await page.screenshot({ clip });
+    const withoutMenu = await page.screenshot({ clip, style: '.site-nav-trigger { visibility: hidden !important }' });
+    expect(corner.equals(withoutMenu), 'the menu shows through the lightbox').toBe(true);
+    expect(await page.getByRole('dialog').evaluate((dialog, box) =>
+      dialog.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)), clip
+    )).toBe(true);
     if (hasTouch) await close.tap();
     else await close.click();
     await expect(photo).toBeFocused();
     await expect(photo).toHaveCSS('outline-style', 'none');
+    await menu.click();
+    await expect(page.getByRole('dialog', { name: '網站導覽' })).toBeVisible();
   });
 
   test('a distant original waits until nearby', async ({ page }) => {
