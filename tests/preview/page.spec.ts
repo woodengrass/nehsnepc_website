@@ -200,7 +200,7 @@ test.describe('branch preview submissions', () => {
     await expect(photo).toBeFocused();
     await expect(photo).toHaveCSS('outline-style', 'none');
     await menu.click();
-    await expect(page.getByRole('dialog', { name: '網站導覽' })).toBeVisible();
+    await expect(page.getByRole('navigation', { name: '網站主要導覽' })).toBeVisible();
   });
 
   test('a distant original waits until nearby', async ({ page }) => {
