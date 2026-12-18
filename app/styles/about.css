@@ -380,6 +380,9 @@ html.is-focus-locked .obscura:not(.is-unlocked) {
 }
 
 .obscura-afterword.is-projecting {
+  position: fixed;
+  top: 0;
+  left: 0;
   transform-origin: left top;
   pointer-events: none;
   will-change: transform, opacity;

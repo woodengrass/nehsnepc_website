@@ -10,9 +10,13 @@ Scrolling stays locked until focus completes, but only when the JS controller va
 
 The first focus adjustment starts loading GSAP and Three.js on motion-allowed sessions; the scene itself is built only after focus completes. Until the scene is ready, the DOM story remains readable in normal flow. If a reader reaches it before the scene is ready, the visit continues in the DOM to avoid replacing what they are reading. Reduced motion, failed initialization and WebGL context loss also use this path; an active 3D session hands off to the corresponding station or afterword. No WebGL context restoration is attempted.
 
-The heading, station articles and afterword stay in the accessibility tree in reading order; canvases stay decorative. The real afterword projects into the scene as the camera approaches and then resumes normal document flow so its links remain reachable at any viewport height. Only the manual focus gate temporarily removes those links from keyboard tab order.
+The heading, station articles and afterword stay in the accessibility tree in reading order; canvases stay decorative. The real afterword stays fixed to the viewport during projection so native scrolling cannot move it between camera frames. It reserves its natural document height and aligns with the page before returning to normal flow, including on short screens where the links are below the fold. Keyboard focus completes this handoff before scrolling the link into view. Only the manual focus gate temporarily removes those links from keyboard tab order.
 
 Scene photo textures prefer AVIF with WebP retry. Only the portal and main station photos are required before the scene can open; satellites load afterward, and the afterword logo is an independent DOM image. Rendering sleeps once camera and pointer motion settle and wakes for input, resize or new textures.
+
+The opaque portal can hide the tunnel only while it covers the entire view. Texture uploads are spread across frames independently of camera motion, including late satellite arrivals, so the first unobstructed frame need not initialize the whole gallery. This preparation never gates scrolling and ends with the scene.
+
+Camera waypoints define framing, not pauses. The path carries velocity through intermediate points without overshooting them; scroll damping and station snapping control when the camera rests. Extra fragments for the final gathering appear after the turn to keep the reading stations clear.
 
 ## External Contracts
 

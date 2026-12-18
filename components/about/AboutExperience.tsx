@@ -24,6 +24,7 @@ type ExitPageFrame = {
   top: number;
   width: number;
   height: number;
+  approach: number;
   opacity: number;
   progress: number;
 };
@@ -89,41 +90,67 @@ export default function AboutExperience() {
     let motionContext: GsapContext | null = null;
     let storyTrigger: ScrollTriggerInstance | null = null;
     let exitTrigger: ScrollTriggerInstance | null = null;
+    let refreshTriggers: (() => void) | null = null;
     let isExperienceUnlocked = false;
     let isExitSettled = false;
     let measuredViewport = '';
     let cancelCoordinateLookup: (() => void) | undefined;
 
+    // A fixed projection must reserve the paper's full scroll range, including overflow on short screens.
+    function reserveAfterwordSpace() {
+      exitStage.style.height = getComputedStyle(afterword).height;
+    }
+
+    const paperObserver = new ResizeObserver(reserveAfterwordSpace);
+
     function resetAfterwordProjection() {
       isExitSettled = false;
+      paperObserver.disconnect();
+      exitStage.style.removeProperty('height');
       afterword.classList.remove('is-projecting', 'is-projection-interactive', 'is-exit-settled');
       afterword.style.removeProperty('opacity');
       afterword.style.removeProperty('transform');
       archiveCanvas.style.removeProperty('opacity');
     }
 
+    function beginAfterwordProjection() {
+      if (afterword.classList.contains('is-projecting')) return;
+      reserveAfterwordSpace();
+      paperObserver.observe(afterword);
+      afterword.classList.add('is-projecting');
+      afterword.classList.remove('is-exit-settled');
+      isExitSettled = false;
+    }
+
+    function settleAfterword() {
+      if (isExitSettled) return;
+      resetAfterwordProjection();
+      isExitSettled = true;
+      afterword.classList.add('is-exit-settled');
+      archiveCanvas.style.opacity = '0';
+      archiveScene?.setRenderingPaused(true);
+    }
+
     function projectAfterword(frame: ExitPageFrame) {
-      const { left, top, width, height, opacity, progress } = frame;
+      const { left, top, width, height, approach, opacity, progress } = frame;
       if (opacity <= 0 || progress <= 0) {
         resetAfterwordProjection();
         return;
       }
 
-      if (progress >= 0.995 && archiveExitProgress >= 0.995) {
-        if (isExitSettled) return;
-        resetAfterwordProjection();
-        isExitSettled = true;
-        afterword.classList.add('is-exit-settled');
-        archiveCanvas.style.opacity = '0';
-        archiveScene?.setRenderingPaused(true);
+      if (progress === 1 && archiveExitProgress === 1) {
+        settleAfterword();
         return;
       }
-      if (isExitSettled) resetAfterwordProjection();
+      beginAfterwordProjection();
       const bounds = exitStage.getBoundingClientRect();
-      afterword.classList.add('is-projecting');
       afterword.classList.toggle('is-projection-interactive', opacity === 1 && width >= bounds.width * 0.9);
       afterword.style.opacity = String(opacity);
-      afterword.style.transform = `translate3d(${left - bounds.left}px, ${top - bounds.top}px, 0) scale(${width / bounds.width}, ${height / bounds.height})`;
+      // Match the projection first, then the real page, including any scroll past its top.
+      const scale = width / bounds.width;
+      const scaleY = (1 - approach) * height / bounds.height + approach * scale;
+      const y = top + approach * Math.min(0, bounds.top);
+      afterword.style.transform = `translate3d(${left}px, ${y}px, 0) scale(${scale}, ${scaleY})`;
       const reveal = Math.max(0, Math.min(1, (progress - 0.99) / 0.005));
       archiveCanvas.style.opacity = String(1 - reveal * reveal * (3 - 2 * reveal));
     }
@@ -174,7 +201,8 @@ export default function AboutExperience() {
             onUpdate: ({ progress }) => updateExitProgress(progress)
           });
         }, page);
-        ScrollTrigger.refresh();
+        refreshTriggers = () => ScrollTrigger.refresh();
+        refreshTriggers();
         measuredViewport = viewportSize();
         updateStoryProgress(storyTrigger?.progress ?? 0);
         updateExitProgress(exitTrigger?.progress ?? 0);
@@ -195,6 +223,7 @@ export default function AboutExperience() {
       motionContext?.revert();
       archiveScene?.destroy();
       motionContext = archiveScene = storyTrigger = exitTrigger = null;
+      refreshTriggers = null;
       resetAfterwordProjection();
       page.classList.remove('is-archive-3d', 'is-in-story');
       readingPosition?.scrollIntoView({ block: readingPosition === exitStage ? 'start' : 'center', behavior: 'instant' });
@@ -210,7 +239,11 @@ export default function AboutExperience() {
 
     function updateExitProgress(progress: number, immediate = false) {
       archiveExitProgress = progress;
-      if (isExitSettled && progress < 0.995 && archiveProgress > 0) archiveScene?.setRenderingPaused(false);
+      if (isExitSettled && progress < 1 && archiveProgress > 0) {
+        // Pin immediately on reverse scroll, before the next damped camera frame.
+        beginAfterwordProjection();
+        archiveScene?.setRenderingPaused(false);
+      }
       archiveScene?.setExitProgress(progress, immediate);
     }
 
@@ -485,8 +518,9 @@ export default function AboutExperience() {
           resizeFrame = null;
           if (!storyTrigger || !exitTrigger) return;
           measuredViewport = viewportSize();
-          storyTrigger.refresh();
-          exitTrigger.refresh();
+          if (afterword.classList.contains('is-projecting')) reserveAfterwordSpace();
+          // Refresh the viewport and pin spacing together before restoring the exit position.
+          refreshTriggers?.();
           const y = exitProgress > 0
             ? exitTrigger.start + exitProgress * (exitTrigger.end - exitTrigger.start) + offsetPastExit
             : storyProgress > 0
@@ -522,6 +556,7 @@ export default function AboutExperience() {
       storyTrigger?.update();
       exitTrigger?.update();
       updateExitProgress(1, true);
+      settleAfterword();
       event.target.scrollIntoView({ block: 'nearest', behavior: 'instant' });
     }
 
