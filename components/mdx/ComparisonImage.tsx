@@ -2,9 +2,9 @@
 
 import { useRef, useState, type ReactNode } from 'react';
 
-type Props = { label: string; alt: string; children: ReactNode; enlarged: ReactNode };
+type Props = { label: string; alt: string; ratio?: number; children: ReactNode; enlarged: ReactNode };
 
-export default function ComparisonImage({ label, alt, children, enlarged }: Props) {
+export default function ComparisonImage({ label, alt, ratio, children, enlarged }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [open, setOpen] = useState(false);
   const [pointerFocus, setPointerFocus] = useState(false);
@@ -37,7 +37,8 @@ export default function ComparisonImage({ label, alt, children, enlarged }: Prop
       <dialog
         ref={dialog}
         aria-label={`${label}：${alt}`}
-        className="m-auto w-[96vw] max-w-none max-h-none overflow-visible bg-transparent backdrop:bg-black [&_img]:mx-auto [&_img]:h-dvh! [&_img]:w-auto! [&_img]:object-contain [&_img]:[clip-path:inset(0)]"
+        style={{ maxWidth: ratio ? `calc(100dvh * ${ratio})` : undefined }}
+        className="m-auto w-[96vw] max-w-none max-h-none overflow-visible bg-transparent backdrop:bg-black [&_img]:max-h-dvh [&_img]:object-contain [&_img]:[clip-path:inset(0)]"
         onClose={() => setOpen(false)}
         onClick={(event) => {
           if (event.target === event.currentTarget) event.currentTarget.close();

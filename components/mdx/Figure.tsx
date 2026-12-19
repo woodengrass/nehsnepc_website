@@ -71,14 +71,16 @@ export function createArticleFigures(
     const left = useDimensions(leftSrc);
     const right = useDimensions(rightSrc);
     const photos = [
-      { side: 'left', src: leftSrc, alt: leftAlt, label: leftLabel },
-      { side: 'right', src: rightSrc, alt: rightAlt, label: rightLabel }
+      { side: 'left', src: leftSrc, alt: leftAlt, label: leftLabel, dimensions: left },
+      { side: 'right', src: rightSrc, alt: rightAlt, label: rightLabel, dimensions: right }
     ];
     return (
       <FigureFrame caption={caption} source={source} pair maxWidth={frameWidth(left, right)}>
         <div className="grid grid-cols-2 items-start gap-1">
-          {photos.map(({ side, src, alt, label }) => (
-            <ComparisonImage key={side} label={label} alt={alt} enlarged={<Image src={src} alt={alt} sizes="96vw" />}>
+          {photos.map(({ side, src, alt, label, dimensions }) => (
+            <ComparisonImage key={side} label={label} alt={alt}
+              ratio={dimensions?.width && dimensions.height ? dimensions.width / dimensions.height : undefined}
+              enlarged={<Image src={src} alt={alt} sizes="96vw" />}>
               <Image src={src} alt={alt} sizes="calc(min(50vw, 36rem) - 2px)" />
             </ComparisonImage>
           ))}
