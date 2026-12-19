@@ -7,7 +7,7 @@ import sitemap from '../app/sitemap.js';
 import { parseArticleFrontmatter } from '../lib/article-frontmatter.js';
 import { inspectArticleBody } from '../lib/article-mdx-options.js';
 import {
-  ARTICLE_GENERATED_PREFIX, ARTICLE_SOURCE_ROOT, MAX_ARTICLE_IMAGE_BYTES, MIN_ALT_LENGTH
+  ARTICLE_GENERATED_PREFIX, ARTICLE_SOURCE_ROOT, MAX_ARTICLE_IMAGE_BYTES, MIN_ALT_LENGTH, hasImageExtension
 } from '../lib/article-settings.js';
 import {
   MODEL_PREFIX, frontmatterStrictSchema, isAllowedCoverPath, isAllowedModelPath, isUrlSafeSlug
@@ -168,6 +168,20 @@ async function validateArticle(file: string, slug: string): Promise<boolean> {
   formatDate(date);
   if (updated !== undefined) formatDate(updated);
   return !draft;
+}
+
+// Derivatives replace the extension, including for sources left behind by editor saves.
+if (fs.existsSync(sourceRoot)) {
+  const sources = new Map<string, string>();
+  for (const file of fs.readdirSync(sourceRoot, { recursive: true }).sort()) {
+    if (!hasImageExtension(file)) continue;
+    const stem = file.slice(0, -path.extname(file).length);
+    const previous = sources.get(stem);
+    if (previous) {
+      errors.push(`${previous} and ${file}: rename one image to a different basename and update its references; both generate the same derivatives`);
+    }
+    sources.set(stem, file);
+  }
 }
 
 const files = fs.existsSync(articlesDir)

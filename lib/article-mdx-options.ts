@@ -100,7 +100,8 @@ function rehypeTypedArticleProps() {
 
 function rehypePlainHeadings() {
   return (tree: Node) => visit(tree, (node) => {
-    if (!node.tagName || !/^h[1-6]$/.test(node.tagName)) return;
+    const tag = isJsx(node) ? node.name : node.tagName;
+    if (!tag || !/^h[1-6]$/.test(tag)) return;
     visit(node, (parent) => {
       if (!parent.children) return;
       parent.children = parent.children.flatMap((child) =>
