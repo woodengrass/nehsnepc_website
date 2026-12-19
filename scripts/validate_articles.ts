@@ -173,7 +173,7 @@ async function validateArticle(file: string, slug: string): Promise<boolean> {
 // Derivatives replace the extension, including for sources left behind by editor saves.
 if (fs.existsSync(sourceRoot)) {
   const sources = new Map<string, string>();
-  for (const file of fs.readdirSync(sourceRoot, { recursive: true }).sort()) {
+  for (const file of fs.readdirSync(sourceRoot, { recursive: true, encoding: 'utf8' }).sort()) {
     if (!hasImageExtension(file)) continue;
     const stem = file.slice(0, -path.extname(file).length);
     const previous = sources.get(stem);

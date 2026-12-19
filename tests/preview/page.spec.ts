@@ -204,7 +204,7 @@ test.describe('branch preview submissions', () => {
     const figure = page.locator('figure');
     await figure.scrollIntoViewIfNeeded();
     await figure.locator('img').evaluate((img: HTMLImageElement) => img.decode());
-    expect((await figure.locator('img').boundingBox())!.height).toBeCloseTo(792, 0);
+    await expect.poll(async () => (await figure.locator('img').boundingBox())!.height).toBeCloseTo(792, 0);
     expect((await figure.locator('figcaption').boundingBox())!.width).toBeCloseTo(634, 0);
   });
 

@@ -143,6 +143,7 @@ function PreviewOriginalImage({
   title?: string;
 }) {
   const placeholderRef = useRef<HTMLSpanElement>(null);
+  const { measure } = useContext(PreviewMediaContext);
   const [nearby, setNearby] = useState(false);
   useEffect(() => {
     const placeholder = placeholderRef.current;
@@ -173,10 +174,11 @@ function PreviewOriginalImage({
   return (
     <span className="block">
       {/* eslint-disable-next-line @next/next/no-img-element -- The browser-owned blob URL is unavailable to the server image optimizer. */}
-      <img src={objectUrl} alt={alt} title={title} width={width} height={height} className="h-auto max-w-full" loading="lazy" decoding="async" />
+      <img src={objectUrl} alt={alt} title={title} width={width} height={height} className="h-auto max-w-full" loading="lazy" decoding="async"
+        onLoad={event => measure?.(src, event.currentTarget)} />
       <span
         data-preview-original-badge={src}
-        className="mt-2 block border-l-4 border-[var(--color-red)] pl-3 text-[0.78rem] leading-[1.9] text-[var(--color-muted)]"
+        className="mt-2 block border-l-4 border-[var(--color-red)] pl-3 text-[0.78rem] leading-[1.9] text-[var(--color-muted)] [dialog_&]:hidden"
       >
         未處理原圖預覽：此為分支上的原始檔案，尚未產生響應式衍生檔；合併並建置成功後會改用最佳化圖片。
       </span>
@@ -192,7 +194,13 @@ type PreviewImageProps = {
   title?: string;
 };
 
-const PreviewMediaContext = createContext<{ branch: string; manifest: PreviewManifest | null }>({ branch: '', manifest: null });
+type OriginalDimensions = Record<string, { width: number; height: number }>;
+const PreviewMediaContext = createContext<{
+  branch: string;
+  manifest: PreviewManifest | null;
+  originals: OriginalDimensions;
+  measure?: (src: string, image: HTMLImageElement) => void;
+}>({ branch: '', manifest: null, originals: {} });
 
 function PreviewArticleImage({ src, alt = '', width, height, title, sizes }: PreviewImageProps & { sizes?: string }) {
   const { branch, manifest } = useContext(PreviewMediaContext);
@@ -217,9 +225,9 @@ function PreviewModel({ poster, ...props }: ComponentProps<typeof Model3D>) {
 }
 
 function usePreviewDimensions(src: string) {
-  const { manifest } = useContext(PreviewMediaContext);
+  const { manifest, originals } = useContext(PreviewMediaContext);
   const resolved = previewImageSet(src, manifest);
-  return resolved && 'set' in resolved ? resolved.set : null;
+  return resolved && 'set' in resolved ? resolved.set : originals[src] ?? null;
 }
 
 const previewComponents = {
@@ -233,6 +241,10 @@ const previewComponents = {
 export default memo(function PreviewRenderer({ slug, branch, parsed }: PreviewRendererProps) {
   const [compiled, setCompiled] = useState<PreviewMdxModule | null>(null);
   const [manifest, setManifest] = useState<PreviewManifest | null>(null);
+  const [originals, setOriginals] = useState<OriginalDimensions>({});
+  function measure(src: string, { naturalWidth: width, naturalHeight: height }: HTMLImageElement) {
+    setOriginals(previous => previous[src] ? previous : { ...previous, [src]: { width, height } });
+  }
   const [manifestReady, setManifestReady] = useState(false);
   const [compileError, setCompileError] = useState<string | null>(null);
 
@@ -403,7 +415,7 @@ export default memo(function PreviewRenderer({ slug, branch, parsed }: PreviewRe
           <p role="alert">{compileError}</p>
         ) : Content && manifestReady ? (
           <PreviewBodyBoundary>
-            <PreviewMediaContext value={{ manifest, branch }}>
+            <PreviewMediaContext value={{ manifest, branch, originals, measure }}>
               <Content components={previewComponents} />
             </PreviewMediaContext>
           </PreviewBodyBoundary>

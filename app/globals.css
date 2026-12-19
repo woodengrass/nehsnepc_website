@@ -64,12 +64,14 @@
   }
 
   body.menu-open,
-  body.has-modal {
+  body.has-modal,
+  body:has(.article-figure dialog:modal) {
     overflow: hidden;
   }
 
   /* The document element is the viewport scroller; locking body alone is insufficient. */
-  html:has(body.menu-open) {
+  html:has(body.menu-open),
+  html:has(.article-figure dialog:modal) {
     overflow: hidden;
     overscroll-behavior: none;
   }

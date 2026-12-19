@@ -37,13 +37,13 @@ export default function ComparisonImage({ label, alt, children, enlarged }: Prop
       <dialog
         ref={dialog}
         aria-label={`${label}：${alt}`}
-        className="m-auto w-[96vw] max-w-none overflow-visible bg-transparent backdrop:bg-black [&_img]:max-h-[calc(100dvh-8.5rem)] [&_img]:object-contain"
+        className="m-auto w-[96vw] max-w-none max-h-none overflow-visible bg-transparent backdrop:bg-black [&_img]:mx-auto [&_img]:h-dvh! [&_img]:w-auto! [&_img]:object-contain [&_img]:[clip-path:inset(0)]"
         onClose={() => setOpen(false)}
         onClick={(event) => {
           if (event.target === event.currentTarget) event.currentTarget.close();
         }}
       >
-        <form method="dialog" className="fixed top-4 right-[var(--page-pad)]">
+        <form method="dialog" className="fixed top-4 right-[var(--page-pad)] bg-black/80">
           <button
             aria-label="關閉"
             className="grid size-11 cursor-pointer place-items-center text-[var(--color-paper)] focus-visible:outline-current!"
