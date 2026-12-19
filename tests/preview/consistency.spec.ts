@@ -5,7 +5,7 @@ import path from 'node:path';
 
 import { getAllArticles, getArticle } from '../../lib/content';
 import { articleImageSet } from '../../lib/article-images';
-import { parsePreviewMdx, previewReadingMinutes } from '../../lib/preview/frontmatter';
+import { parsePreviewMdx } from '../../lib/preview/frontmatter';
 import { previewImageSet, previewSourceRel } from '../../lib/preview/manifest';
 import {
   PREVIEW_ORIGINAL_BUDGET_BYTES,
@@ -13,7 +13,7 @@ import {
   fetchCommittedImageOriginal,
   isSafeOriginalRel
 } from '../../lib/preview/github';
-import { readingMinutes } from '../../lib/content';
+import { compilePreviewBody } from '../../lib/preview/pipeline';
 
 const ROOT = process.cwd();
 
@@ -25,19 +25,19 @@ test.describe('preview parse parity: server vs client', () => {
     expect(warnings.join('\n')).toContain('CC BY-SA 4.0');
   });
 
-  const articles = getAllArticles(true);
-  test('the repository has articles to compare across parsers', () => {
-    expect(articles.length).toBeGreaterThan(0);
+  const slugs = ['light-study', 'framing', 'draft-study'];
+  test('the parser comparison includes every published and draft fixture', () => {
+    expect(getAllArticles(true).map(({ slug }) => slug)).toEqual(slugs);
   });
 
-  for (const meta of articles) {
-    test(`slug ${meta.slug}: frontmatter + body + reading time match`, () => {
-      const server = getArticle(meta.slug);
+  for (const slug of slugs) {
+    test(`slug ${slug}: frontmatter + body + reading time match`, async () => {
+      const server = getArticle(slug);
       expect(server).not.toBeNull();
       if (!server) return;
-      const raw = fs.readFileSync(path.join(ROOT, 'content', 'articles', `${meta.slug}.mdx`), 'utf8');
-      const client = parsePreviewMdx(raw, meta.slug);
-      expect(client.warnings, `${meta.slug} preview warnings`).toEqual([]);
+      const raw = fs.readFileSync(path.join(ROOT, 'content', 'articles', `${slug}.mdx`), 'utf8');
+      const client = parsePreviewMdx(raw, slug);
+      expect(client.warnings, `${slug} preview warnings`).toEqual([]);
       expect(client.data.title).toBe(server.title);
       expect(client.data.description).toBe(server.description);
       expect(client.data.date).toBe(server.date);
@@ -49,7 +49,7 @@ test.describe('preview parse parity: server vs client', () => {
       expect(client.data.draft).toBe(server.draft);
       expect(client.data.author).toBe(server.author);
       expect(client.body).toBe(server.content);
-      expect(previewReadingMinutes(client.body)).toBe(readingMinutes(server.content));
+      expect((await compilePreviewBody(client.body)).readingMinutes).toBe(server.readingMinutes);
     });
   }
 });
@@ -57,15 +57,15 @@ test.describe('preview parse parity: server vs client', () => {
 test.describe('preview manifest math parity', () => {
   test('preview and production resolve the same sorted responsive sources and fallback', () => {
     const root = fs.mkdtempSync(path.join(tmpdir(), 'article-manifest-parity-'));
-    const src = '/images/generated/articles/example/cover.jpg';
-    const manifest = { items: { 'example/cover.jpg': { widths: [1280, 640], width: 1280, height: 720 } } };
+    const src = '/images/generated/articles/photo/cover.jpg';
+    const manifest = { items: { 'photo/cover.jpg': { widths: [1280, 640], width: 1280, height: 720 } } };
     const expected = {
-      rel: 'example/cover.jpg',
+      rel: 'photo/cover.jpg',
       width: 1280,
       height: 720,
       widths: [640, 1280],
-      avifSrcSet: '/images/generated/articles/example/cover-640.avif 640w, /images/generated/articles/example/cover-1280.avif 1280w',
-      webpSrcSet: '/images/generated/articles/example/cover-640.webp 640w, /images/generated/articles/example/cover-1280.webp 1280w',
+      avifSrcSet: '/images/generated/articles/photo/cover-640.avif 640w, /images/generated/articles/photo/cover-1280.avif 1280w',
+      webpSrcSet: '/images/generated/articles/photo/cover-640.webp 640w, /images/generated/articles/photo/cover-1280.webp 1280w',
       fallbackSrc: src
     };
     try {
@@ -92,7 +92,7 @@ test.describe('preview manifest math parity', () => {
 
 test.describe('preview original fallback (three states)', () => {
   test('previewSourceRel mirrors generated prefix to the versioned source rel', () => {
-    expect(previewSourceRel('/images/generated/articles/example/cover.jpg')).toBe('example/cover.jpg');
+    expect(previewSourceRel('/images/generated/articles/photo/cover.jpg')).toBe('photo/cover.jpg');
     expect(previewSourceRel('/images/generated/articles/a/b/c.png')).toBe('a/b/c.png');
     expect(previewSourceRel('/images/generated/hero-1280.webp')).toBeNull();
     expect(previewSourceRel('/images/generated/articles/../x.jpg')).toBeNull();
@@ -100,10 +100,10 @@ test.describe('preview original fallback (three states)', () => {
   });
 
   test('isSafeOriginalRel accepts nested rels, rejects escapes', () => {
-    expect(isSafeOriginalRel('example/cover.jpg')).toBe(true);
+    expect(isSafeOriginalRel('photo/cover.jpg')).toBe(true);
     expect(isSafeOriginalRel('a/b/c.png')).toBe(true);
     expect(isSafeOriginalRel('')).toBe(false);
-    expect(isSafeOriginalRel('/example/cover.jpg')).toBe(false);
+    expect(isSafeOriginalRel('/photo/cover.jpg')).toBe(false);
     expect(isSafeOriginalRel('../x.jpg')).toBe(false);
     expect(isSafeOriginalRel('a/../b.jpg')).toBe(false);
     expect(isSafeOriginalRel('a\\b.jpg')).toBe(false);
@@ -111,7 +111,7 @@ test.describe('preview original fallback (three states)', () => {
   });
 
   test('a loaded manifest without the managed image reports missing derivatives', () => {
-    expect(previewImageSet('/images/generated/articles/example/cover.jpg', { items: {} }))
+    expect(previewImageSet('/images/generated/articles/photo/cover.jpg', { items: {} }))
       .toEqual({ missing: true });
   });
 
@@ -144,12 +144,12 @@ test.describe('preview original fallback (three states)', () => {
     await withStubbedFetch(
       () => new Response(PNG, { status: 200, headers: { 'content-type': 'image/png' } }),
       async (calls) => {
-        const result = await fetchCommittedImageOriginal('example/new.jpg', 'preview/alice');
+        const result = await fetchCommittedImageOriginal('photo/new.jpg', 'preview/alice');
         expect(result.byteSize).toBe(PNG.length);
         expect(result.objectUrl.startsWith('blob:')).toBe(true);
         expect(calls).toHaveLength(1);
         expect(calls[0]).toContain('api.github.com');
-        expect(calls[0]).toContain('assets/articles/example/new.jpg');
+        expect(calls[0]).toContain('assets/articles/photo/new.jpg');
         expect(calls[0]).toContain('ref=preview%2Falice');
         URL.revokeObjectURL(result.objectUrl);
       }
@@ -163,11 +163,11 @@ test.describe('preview original fallback (three states)', () => {
           ? new Response('Not Found', { status: 404 })
           : new Response(PNG, { status: 200, headers: { 'content-type': 'image/png' } }),
       async (calls) => {
-        const result = await fetchCommittedImageOriginal('example/new.jpg', 'main');
+        const result = await fetchCommittedImageOriginal('photo/new.jpg', 'main');
         expect(result.byteSize).toBe(PNG.length);
         expect(calls).toHaveLength(2);
         expect(calls[1]).toContain('raw.githubusercontent.com');
-        expect(calls[1]).toContain('/main/assets/articles/example/new.jpg');
+        expect(calls[1]).toContain('/main/assets/articles/photo/new.jpg');
         URL.revokeObjectURL(result.objectUrl);
       }
     );
@@ -177,7 +177,7 @@ test.describe('preview original fallback (three states)', () => {
     await withStubbedFetch(
       () => new Response('Not Found', { status: 404 }),
       async (calls) => {
-        await expect(fetchCommittedImageOriginal('example/new.jpg', 'main')).rejects.toMatchObject({
+        await expect(fetchCommittedImageOriginal('photo/new.jpg', 'main')).rejects.toMatchObject({
           name: 'PreviewFetchError',
           kind: 'not-found'
         });
@@ -194,7 +194,7 @@ test.describe('preview original fallback (three states)', () => {
           headers: { 'content-length': String(PREVIEW_ORIGINAL_BUDGET_BYTES + 1) }
         }),
       async () => {
-        await expect(fetchCommittedImageOriginal('example/new.jpg', 'main')).rejects.toMatchObject({
+        await expect(fetchCommittedImageOriginal('photo/new.jpg', 'main')).rejects.toMatchObject({
           name: 'PreviewFetchError'
         });
       }
@@ -205,7 +205,7 @@ test.describe('preview original fallback (three states)', () => {
     await withStubbedFetch(
       () => new Response(JSON.stringify({ message: 'API rate limit exceeded' }), { status: 403 }),
       async () => {
-        await expect(fetchCommittedImageOriginal('example/new.jpg', 'main')).rejects.toMatchObject({
+        await expect(fetchCommittedImageOriginal('photo/new.jpg', 'main')).rejects.toMatchObject({
           kind: 'rate-limited'
         });
       }
@@ -219,7 +219,7 @@ test.describe('preview original fallback (three states)', () => {
         await expect(fetchCommittedImageOriginal('../x.jpg', 'main')).rejects.toBeInstanceOf(
           PreviewFetchError
         );
-        await expect(fetchCommittedImageOriginal('example/new.jpg', 'a..b')).rejects.toMatchObject({
+        await expect(fetchCommittedImageOriginal('photo/new.jpg', 'a..b')).rejects.toMatchObject({
           kind: 'invalid-branch'
         });
         expect(calls).toHaveLength(0);

@@ -7,7 +7,6 @@ import { MDXRemote } from 'next-mdx-remote/rsc';
 import { mdxComponents } from '@/components/mdx';
 import ArticleProse from '@/components/articles/ArticleProse';
 import ReadingProgress from '@/components/articles/ReadingProgress';
-import TutorialCover from '@/components/articles/TutorialCover';
 import { ARTICLE_LICENSE, ARTICLE_LICENSE_NOTICE } from '@/lib/article-license';
 import { articleMdxOptions } from '@/lib/article-mdx-options';
 import { getAdjacentArticles, getAllArticles, getArticle, getCategory } from '@/lib/content';
@@ -80,10 +79,9 @@ export default async function ArticlePage({ params }: { params: Promise<{ slug: 
       <header className={`
         grid
         grid-cols-12
-        [padding:clamp(8.5rem,16vh,12rem)_var(--page-pad)_3.5rem]
+        [padding:5rem_var(--page-pad)_1.5rem]
         max-[767px]:block
-        max-[767px]:[padding-top:7.5rem]
-        max-[767px]:[padding-bottom:2.5rem]
+        max-[767px]:[padding-bottom:1.5rem]
       `}>
         <div className={`
           col-[1/13]
@@ -96,24 +94,25 @@ export default async function ArticlePage({ params }: { params: Promise<{ slug: 
           text-xs
           uppercase
           tracking-[0.1em]
+          max-[767px]:tracking-normal
+          max-[767px]:[word-break:keep-all]
           text-[var(--color-muted)]
         `}>
           <Link href="/tutorial" className="flex min-h-11 items-center py-2 text-sm hover:underline">
             Tutorial / 文章索引
           </Link>
-          <span className="text-right">Scroll to read / 向下閱讀</span>
         </div>
         <div className={`
           col-[1/9]
           min-h-[47vh]
           border-r
           border-[var(--color-line)]
-          p-[2rem_2rem_1rem_0]
+          p-[1.25rem_2rem_1rem_0]
           max-[980px]:col-[1/8]
           max-[767px]:min-h-0
           max-[767px]:border-r-0
           max-[767px]:border-b
-          max-[767px]:p-[1.5rem_0_3rem]
+          max-[767px]:p-[1rem_0_3rem]
         `}>
           <Link href={`/tutorial/category/${article.category}`} className={`
             inline-block
@@ -130,13 +129,13 @@ export default async function ArticlePage({ params }: { params: Promise<{ slug: 
             {article.draft ? ' / DRAFT' : ''}
           </Link>
           <h1 className={`
-            mt-[clamp(3rem,8vh,7rem)]
+            mt-6
             max-w-[12em]
             text-[clamp(2.8rem,6vw,6.5rem)]
             font-semibold
             leading-[1.12]
             tracking-[-0.06em]
-            max-[767px]:mt-[3.5rem]
+            max-[767px]:mt-5
             max-[767px]:text-[clamp(2.6rem,12vw,4.3rem)]
           `}>
             {article.title}
@@ -178,43 +177,6 @@ export default async function ArticlePage({ params }: { params: Promise<{ slug: 
         </div>
       </header>
 
-      {article.cover ? (
-        <div className={`
-          relative
-          mx-[var(--page-pad)]
-          overflow-hidden
-          before:absolute
-          before:bottom-0
-          before:left-[33.333%]
-          before:top-0
-          before:z-[2]
-          before:w-px
-          before:bg-[rgba(240,238,232,0.35)]
-          after:absolute
-          after:bottom-0
-          after:left-[66.666%]
-          after:top-0
-          after:z-[2]
-          after:w-px
-          after:bg-[rgba(240,238,232,0.35)]
-        `}>
-          <TutorialCover
-            src={article.cover}
-            alt={article.coverAlt ?? article.title}
-            sizes="(max-width: 767px) calc(100vw - 2.4rem), calc(100vw - 2 * clamp(1.25rem, 4vw, 4.5rem))"
-            eager
-            className={`
-              aspect-[16/8]
-              w-full
-              grayscale-[0.6]
-              contrast-[1.12]
-              brightness-[0.8]
-              max-[767px]:aspect-[4/3]
-            `}
-          />
-        </div>
-      ) : null}
-
       <ArticleProse>
         <MDXRemote
           source={article.content}
@@ -225,11 +187,11 @@ export default async function ArticlePage({ params }: { params: Promise<{ slug: 
 
       <footer className={`
         mx-auto
-        max-w-[760px]
+        max-w-[65rem]
         px-8
-        pb-32
-        max-[767px]:px-[var(--page-pad)]
-        max-[767px]:pb-20
+        pb-12
+        max-[767px]:px-4
+        max-[767px]:pb-8
       `}>
         {older || newer ? (
           <nav

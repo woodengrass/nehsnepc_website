@@ -25,9 +25,9 @@ test.describe('article contract', () => {
   });
 
   test('validates slug and calendar boundaries', () => {
-    expect(isUrlSafeSlug('example')).toBe(true);
-    expect(isUrlSafeSlug('exposure_and_brightness')).toBe(true);
-    expect(isUrlSafeSlug('Example')).toBe(false);
+    expect(isUrlSafeSlug('portrait')).toBe(true);
+    expect(isUrlSafeSlug('light_and_shadow')).toBe(true);
+    expect(isUrlSafeSlug('Portrait')).toBe(false);
     expect(isUrlSafeSlug('has space')).toBe(false);
     expect(isIsoCalendarDate('2026-09-02')).toBe(true);
     expect(isIsoCalendarDate('2026-02-30')).toBe(false);
@@ -78,11 +78,25 @@ test.describe('article contract', () => {
     ).toBe(false);
   });
 
-  test('readingMinutes uses CJK/400 + latin/220 with minimum 1', () => {
+  test('readingMinutes rounds combined CJK/450 and Latin/220 time with minimum 1', () => {
     expect(readingMinutes('')).toBe(1);
-    expect(readingMinutes('字'.repeat(400))).toBe(1);
-    expect(readingMinutes('字'.repeat(800))).toBe(2);
-    expect(readingMinutes(Array(220).fill('word').join(' '))).toBe(1);
-    expect(readingMinutes(Array(440).fill('word').join(' '))).toBe(2);
+    expect(readingMinutes('字'.repeat(674))).toBe(1);
+    expect(readingMinutes('字'.repeat(675))).toBe(2);
+    expect(readingMinutes('word '.repeat(329))).toBe(1);
+    expect(readingMinutes('word '.repeat(330))).toBe(2);
+    expect(readingMinutes('字'.repeat(450) + 'word '.repeat(110))).toBe(2);
+  });
+
+  test('readingMinutes counts formatted link labels but skips destinations, components, images and code', () => {
+    const body = [
+      `## ${'字'.repeat(673)}`,
+      '- [**光**](https://example.org/photo)',
+      '<Figure src="/photo.jpg" alt="光影" caption="練習" />',
+      '<Callout>不計入</Callout>',
+      '![照片](/image.jpg)',
+      '```js\nconst example = 42;\n```'
+    ].join('\n\n');
+    expect(readingMinutes(body)).toBe(1);
+    expect(readingMinutes(body.replace('光**', '光線**'))).toBe(2);
   });
 });

@@ -147,10 +147,11 @@ export default function AdminGateway() {
             </summary>
             <div className="mt-4 space-y-4 text-[0.9rem] leading-[1.8]">
               <p>
-                內文可以使用一般 Markdown（例如標題、清單與連結），也可以插入三種自訂區塊：
+                內文可以使用一般 Markdown（例如標題、清單與連結），也可以插入四種自訂區塊：
               </p>
               <ul className="list-disc space-y-2 pl-6">
-                <li>Figure：內文圖片。填圖片、替代文字、寬度和高度，圖說可選填。</li>
+                <li>Figure：內文圖片。上傳圖片並填寫替代文字，圖說可選填。</li>
+                <li>ComparisonFigure：並排比較兩張圖片。左右圖各填替代文字和標籤。</li>
                 <li>Callout：提示框。選筆記、提示或警告，可另加標題。</li>
                 <li>Model3D：3D 展示。填模型路徑和替代文字，可調整長寬比、自動旋轉和曝光度。</li>
               </ul>
@@ -158,7 +159,7 @@ export default function AdminGateway() {
               <ol className="list-decimal space-y-2 pl-6">
                 <li>把游標移到要放圖的文字行（不要放在表格裡），輸入 / 並選 Figure。</li>
                 <li>按 Choose file 上傳已取得授權的照片。選錯時按 Remove 重選。</li>
-                <li>替代文字至少四個字，描述看不見照片的人需要知道的內容。寬度、高度填正整數，單位為像素，避免載入時版面跳動。</li>
+                <li>替代文字至少四個字，描述看不見照片的人需要知道的內容。圖片尺寸由網站自動判讀。</li>
                 <li>按 Done 關閉面板，需要修改時按 Edit 重開。</li>
               </ol>
               <p>最佳化的圖片由網站建置流程產生，上傳後無需手動轉檔。</p>

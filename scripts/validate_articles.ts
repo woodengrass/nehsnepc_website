@@ -7,20 +7,26 @@ import sitemap from '../app/sitemap.js';
 import { parseArticleFrontmatter } from '../lib/article-frontmatter.js';
 import { inspectArticleBody } from '../lib/article-mdx-options.js';
 import {
-  ARTICLE_GENERATED_PREFIX, ARTICLE_SOURCE_ROOT, MAX_ARTICLE_IMAGE_BYTES, MIN_ALT_LENGTH
+  ARTICLE_GENERATED_PREFIX, ARTICLE_SOURCE_ROOT, MAX_ARTICLE_IMAGE_BYTES, MIN_ALT_LENGTH, hasImageExtension
 } from '../lib/article-settings.js';
 import {
   MODEL_PREFIX, frontmatterStrictSchema, isAllowedCoverPath, isAllowedModelPath, isUrlSafeSlug
 } from '../lib/content-contract.js';
 import { getAllArticles } from '../lib/content.js';
 import { formatDate } from '../lib/format.js';
+import { isFigureSource } from '../lib/figure-source.js';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const articlesDir = path.join(root, 'content/articles');
 const sourceRoot = path.join(root, ARTICLE_SOURCE_ROOT);
 const errors: string[] = [];
 const blockProps: Record<string, Record<string, 'string' | 'number' | 'boolean' | 'dimension'>> = {
-  Figure: { src: 'string', alt: 'string', caption: 'string', width: 'dimension', height: 'dimension' },
+  Figure: { src: 'string', alt: 'string', caption: 'string', source: 'string', width: 'dimension', height: 'dimension' },
+  ComparisonFigure: {
+    leftSrc: 'string', leftAlt: 'string', leftLabel: 'string',
+    rightSrc: 'string', rightAlt: 'string', rightLabel: 'string',
+    caption: 'string', source: 'string'
+  },
   Callout: { type: 'string', title: 'string' },
   Model3D: {
     src: 'string', alt: 'string', poster: 'string', caption: 'string', aspect: 'string',
@@ -95,7 +101,7 @@ async function validateArticle(file: string, slug: string): Promise<boolean> {
       const componentLine = line + bodyOffset;
       if (/^[a-z][\w-]*$/.test(name)) continue;
       if (!Object.hasOwn(blockProps, name)) {
-        fail(componentLine, `unknown MDX component <${name}> (allowed: Figure, Callout, Model3D)`);
+        fail(componentLine, `unknown MDX component <${name}> (allowed: ${Object.keys(blockProps).join(', ')})`);
         continue;
       }
       if (spread) fail(componentLine, `${name}: spread props are not supported`);
@@ -109,6 +115,18 @@ async function validateArticle(file: string, slug: string): Promise<boolean> {
           }
         } else if (typeof value !== expected) {
           fail(componentLine, `${name}: ${key} must be a literal ${expected}`);
+        }
+      }
+      if (name === 'ComparisonFigure') {
+        for (const key of ['leftLabel', 'rightLabel']) {
+          const label = props.get(key);
+          if (typeof label !== 'string' || !label.trim()) fail(componentLine, `${name}: ${key} is required`);
+        }
+      }
+      if ((name === 'Figure' || name === 'ComparisonFigure') && props.get('source')) {
+        const caption = props.get('caption');
+        if (!isFigureSource(props.get('source')) || typeof caption !== 'string' || !caption.trim()) {
+          fail(componentLine, `${name}: source requires an HTTP(S) URL and a caption`);
         }
       }
       if (name === 'Callout' && props.has('type') && !['note', 'tip', 'warning'].includes(String(props.get('type')))) {
@@ -140,7 +158,7 @@ async function validateArticle(file: string, slug: string): Promise<boolean> {
       }
       const error = managedImageError(src);
       if (error) fail(imageLine, `${kind}: ${error}`);
-      if ((kind === 'Figure' || kind === 'Markdown image') && (alt?.trim().length ?? 0) < MIN_ALT_LENGTH) {
+      if ((kind === 'Figure' || kind === 'ComparisonFigure' || kind === 'Markdown image') && (alt?.trim().length ?? 0) < MIN_ALT_LENGTH) {
         fail(imageLine, `${kind}: alt must be meaningful text (at least ${MIN_ALT_LENGTH} chars)`);
       }
     }
@@ -150,6 +168,20 @@ async function validateArticle(file: string, slug: string): Promise<boolean> {
   formatDate(date);
   if (updated !== undefined) formatDate(updated);
   return !draft;
+}
+
+// Derivatives replace the extension, including for sources left behind by editor saves.
+if (fs.existsSync(sourceRoot)) {
+  const sources = new Map<string, string>();
+  for (const file of fs.readdirSync(sourceRoot, { recursive: true, encoding: 'utf8' }).sort()) {
+    if (!hasImageExtension(file)) continue;
+    const stem = file.slice(0, -path.extname(file).length);
+    const previous = sources.get(stem);
+    if (previous) {
+      errors.push(`${previous} and ${file}: rename one image to a different basename and update its references; both generate the same derivatives`);
+    }
+    sources.set(stem, file);
+  }
 }
 
 const files = fs.existsSync(articlesDir)

@@ -5,16 +5,13 @@ type TutorialCoverProps = {
   alt: string;
   className?: string;
   sizes: string;
-  eager?: boolean;
 };
 
 // 文章封面：managed 路徑（/images/generated/articles/<slug>/…）走 manifest
 // 量測寬度組出的響應式 <picture>；未知路徑沿用原 <img> 行為。
 // <picture> 使用 display:contents，不改變原有排版與 hover 動效。
-export default function TutorialCover({ src, alt, className, sizes, eager = false }: TutorialCoverProps) {
+export default function TutorialCover({ src, alt, className, sizes }: TutorialCoverProps) {
   const set = articleImageSet(src);
-  const loading = eager ? 'eager' : 'lazy';
-  const fetchPriority = eager ? 'high' : 'auto';
   if (!set) {
     return (
       // eslint-disable-next-line @next/next/no-img-element -- Unmanaged covers retain their intrinsic size and direct source URL.
@@ -22,9 +19,9 @@ export default function TutorialCover({ src, alt, className, sizes, eager = fals
         src={src}
         alt={alt}
         className={className}
-        loading={loading}
+        loading="lazy"
         decoding="async"
-        fetchPriority={fetchPriority}
+        fetchPriority="auto"
       />
     );
   }
@@ -36,9 +33,9 @@ export default function TutorialCover({ src, alt, className, sizes, eager = fals
         src={set.fallbackSrc}
         alt={alt}
         className={className}
-        loading={loading}
+        loading="lazy"
         decoding="async"
-        fetchPriority={fetchPriority}
+        fetchPriority="auto"
       />
     </picture>
   );

@@ -11,27 +11,26 @@
  * fails with the quota message, the app is fine — wait for the hourly reset
  * and re-run; do NOT "fix" it by weakening assertions.
  *
- * The opt-in GitHub test fetches the committed `example` article from
+ * The opt-in GitHub test fetches the committed light-study fixture from
  * the public GitHub repo (branch `main`) and asserts the client renderer
  * produces the production structure: title, heading order,
- * Callout/Figure presence, cover, noindex, and the
+ * Callout/Figure presence, noindex, and the
  * saved-commits-only honesty note. Error states (missing slug, stalled
  * connection, malformed slug) are asserted in Traditional Chinese.
  */
 import { readFileSync } from 'node:fs';
+import sharp from 'sharp';
 import { Document, NodeIO } from '@gltf-transform/core';
 import { expect, test, type Locator, type Page, type Route } from '@playwright/test';
 
-const EXPECTED_H2 = ['這篇文章適合誰？', '先理解一個核心觀念', '拍攝步驟', '設定參考', '延伸練習', '結語'];
+const EXPECTED_H2 = ['觀察光線', '比較陰影', '記錄設定', '回顧'];
 
 function renderedStructure(body: Locator) {
   return body.evaluate((element) => ({
     headings: [...element.querySelectorAll('h2, h3, h4')].map((heading) => ({
       tag: heading.tagName,
       text: heading.textContent,
-      id: heading.id,
-      anchor: heading.querySelector('a')?.getAttribute('href'),
-      anchorText: heading.querySelector('a')?.textContent
+      id: heading.id
     })),
     callouts: [...element.querySelectorAll('aside[data-type]')].map((aside) => aside.getAttribute('data-type')),
     images: [...element.querySelectorAll('figure img')].map((img) => img.getAttribute('alt')),
@@ -162,6 +161,92 @@ test.describe('branch preview submissions', () => {
     }
     await expect(page.locator('[data-preview-article]')).toHaveAttribute('data-preview-article', 'newer');
     await expect(page.getByRole('alert').filter({ hasText: '逾時' })).toHaveCount(0);
+  });
+
+  test('comparison zoom enlarges landscape photos and keeps the reading position on Escape', async ({ page }) => {
+    await page.setViewportSize({ width: 844, height: 390 });
+    const width = 900, height = 660;
+    const body = await sharp({ create: { width, height, channels: 3, background: '#e62' } }).jpeg().toBuffer();
+    await page.route(ARTICLE_REQUEST, route => fulfillArticle(route, fixture(
+      `<ComparisonFigure leftSrc="${PHOTO_PATH}" leftAlt="左圖" leftLabel="A" rightSrc="${PHOTO_PATH}" rightAlt="右圖" rightLabel="B" />\n\n${FAR_CONTENT}`
+    )));
+    await page.route(/articles\.manifest\.json$/, route => route.fulfill({
+      json: { items: { 'preview-fixture/branch-photo.jpg': { width, height, widths: [] } } }
+    }));
+    await page.route(PHOTO_PATH, route => route.fulfill({ body, contentType: 'image/jpeg' }));
+    await page.goto('/preview?slug=photo');
+    const trigger = page.getByRole('button', { name: '放大A：左圖' });
+    await trigger.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+    const thumbnail = (await trigger.locator('img').boundingBox())!;
+    const position = await page.evaluate(() => scrollY);
+    await trigger.click();
+    const image = page.getByRole('dialog').locator('img');
+    await image.evaluate((img: HTMLImageElement) => img.decode());
+    const box = (await image.boundingBox())!;
+    expect.soft(Math.min(box.height, box.width * height / width)).toBeGreaterThan(thumbnail.height);
+    await page.mouse.wheel(0, 950);
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await page.keyboard.press('Escape');
+    await expect(trigger).toBeFocused();
+    expect.soft(await page.evaluate(() => scrollY)).toBe(position);
+    await expect(trigger).toBeInViewport({ timeout: 1000 });
+  });
+
+  test('a portrait original and its caption share the published figure height cap', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const body = await sharp({ create: { width: 800, height: 1000, channels: 3, background: '#e62' } }).jpeg().toBuffer();
+    await page.route(ARTICLE_REQUEST, route => fulfillArticle(route, fixture(
+      `<Figure src="${PHOTO_PATH}" alt="分支原圖" caption="圖說" />`
+    )));
+    await page.route(/articles\.manifest\.json$/, route => route.fulfill({ json: { items: {} } }));
+    await page.route(PHOTO_REQUEST, route => route.fulfill({ body, headers: CORS, contentType: 'image/jpeg' }));
+    await page.goto('/preview?slug=portrait');
+    const figure = page.locator('figure');
+    await figure.scrollIntoViewIfNeeded();
+    await figure.locator('img').evaluate((img: HTMLImageElement) => img.decode());
+    await expect.poll(async () => (await figure.locator('img').boundingBox())!.height).toBeCloseTo(792, 0);
+    expect((await figure.locator('figcaption').boundingBox())!.width).toBeCloseTo(634, 0);
+  });
+
+  test('comparison photos cover the menu and show focus only for keyboard use', async ({ page, hasTouch }) => {
+    await page.route(ARTICLE_REQUEST, (route) => fulfillArticle(route, fixture(
+      `<ComparisonFigure leftSrc="${PHOTO_PATH}" leftAlt="左圖" leftLabel="A" rightSrc="${PHOTO_PATH}" rightAlt="右圖" rightLabel="B" />`
+    )));
+    await page.route(/articles\.manifest\.json$/, (route) => route.fulfill({ json: { items: {} } }));
+    await page.route(PHOTO_REQUEST, (route) => route.fulfill({
+      contentType: 'image/png', headers: CORS, body: Buffer.from(STUB_PNG_B64, 'base64')
+    }));
+    await page.goto('/preview?slug=photo');
+    const photo = page.getByRole('button', { name: '放大A：左圖' });
+    const close = page.getByRole('dialog').getByRole('button');
+    const menu = page.getByRole('button', { name: '開啟選單' });
+    await expect(menu).toBeVisible();
+    const clip = (await menu.boundingBox())!;
+    await photo.press('Enter');
+    await expect(close).toBeFocused();
+    await expect(close).toHaveCSS('outline-style', 'solid');
+    await page.keyboard.press('Escape');
+    await expect(photo).toBeFocused();
+    await expect(photo).toHaveCSS('outline-style', 'solid');
+
+    if (hasTouch) await photo.tap();
+    else await photo.click();
+    await expect(close).toBeFocused();
+    await expect(close).toHaveCSS('outline-style', 'none', { timeout: 1000 });
+    await expect(close).toHaveAccessibleName('關閉');
+    // A covered button still has a layout box. Hiding it must not change any visible pixels.
+    const corner = await page.screenshot({ clip });
+    const withoutMenu = await page.screenshot({ clip, style: '.site-nav-trigger { visibility: hidden !important }' });
+    expect(corner.equals(withoutMenu), 'the menu shows through the lightbox').toBe(true);
+    expect(await page.getByRole('dialog').evaluate((dialog, box) =>
+      dialog.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)), clip
+    )).toBe(true);
+    if (hasTouch) await close.tap();
+    else await close.click();
+    await expect(photo).toBeFocused();
+    await expect(photo).toHaveCSS('outline-style', 'none');
+    await menu.click();
+    await expect(page.getByRole('navigation', { name: '網站主要導覽' })).toBeVisible();
   });
 
   test('a distant original waits until nearby', async ({ page }) => {
@@ -341,43 +426,42 @@ test.describe('preview renders committed article like production', () => {
 
   test('rendered structure matches the tutorial and article links stay readable', async ({ page, isMobile }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
-    const mdx = readFileSync('content/articles/example.mdx', 'utf8');
+    const mdx = readFileSync('content/articles/light-study.mdx', 'utf8');
     const bodyLinkHref = '#fixture-body-link';
     const bodyLinkText = '一般內文連結';
     const expectStyle = expect.configure({ soft: true, timeout: 3_000 });
-    await page.route('https://api.github.com/**/contents/content/articles/example.mdx?*', (route) =>
+    await page.route('https://api.github.com/**/contents/content/articles/light-study.mdx?*', (route) =>
       route.fulfill({
         contentType: 'text/plain; charset=utf-8',
         headers: { 'Access-Control-Allow-Origin': '*' },
         body: `${mdx}\n\n[${bodyLinkText}](${bodyLinkHref})\n`
       })
     );
-    await page.goto('/tutorial/example');
+    await page.goto('/tutorial/light-study');
     const tutorialBody = page.getByRole('heading', { name: EXPECTED_H2[0], exact: true }).locator('..');
     await expect(tutorialBody.locator('h2')).toHaveText(EXPECTED_H2);
     const tutorial = await renderedStructure(tutorialBody);
-    for (const { id, text, anchor, anchorText } of tutorial.headings) {
+    for (const { id } of tutorial.headings) {
       expect(id).not.toBe('');
-      expect(anchor).toBe(`#${id}`);
-      expect(anchorText).toBe(text);
     }
     expect(tutorial.callouts).toHaveLength(2);
     expect(tutorial.images).toHaveLength(1);
     expect(tutorial.tableRows.length).toBeGreaterThan(1);
-    await expectReadableHeadingLinks(tutorialBody);
+    await expectPlainHeadings(tutorialBody);
 
-    await page.goto('/preview?slug=example&branch=main');
+    await page.goto('/preview?slug=light-study&branch=main');
     const previewBody = page.locator('[data-preview-body]');
     await expect(previewBody.locator('h2')).toHaveText(EXPECTED_H2);
     expect(await renderedStructure(previewBody)).toEqual({
       ...tutorial,
       links: [...tutorial.links, bodyLinkHref]
     });
-    await expectReadableHeadingLinks(previewBody);
+    await expectPlainHeadings(previewBody);
 
     const bodyLink = previewBody.getByRole('link', { name: bodyLinkText, exact: true });
     const bodyLinkColor = await bodyLink.evaluate((link) => getComputedStyle(link).color);
-    await previewBody.locator('h2 > a').last().focus();
+    await bodyLink.focus();
+    await page.keyboard.press('Shift+Tab');
     await page.keyboard.press('Tab');
     await expect(bodyLink).toBeFocused();
     await expectActiveLinkStyle(bodyLink, bodyLinkColor, 'body link on keyboard focus');
@@ -385,18 +469,13 @@ test.describe('preview renders committed article like production', () => {
     await hoverOrTap(bodyLink);
     await expectActiveLinkStyle(bodyLink, bodyLinkColor, 'body link on hover or tap');
 
-    async function expectReadableHeadingLinks(body: Locator) {
-      const links = body.locator('h2 > a');
-      const firstLink = links.first();
-      const normalColor = await firstLink.evaluate((link) => getComputedStyle(link).color);
-      await hoverOrTap(firstLink);
-      await expectActiveLinkStyle(firstLink, normalColor, 'heading link on hover or tap');
-
-      await firstLink.focus();
-      await page.keyboard.press('Tab');
-      const nextLink = links.nth(1);
-      await expect(nextLink).toBeFocused();
-      await expectActiveLinkStyle(nextLink, normalColor, 'heading link on keyboard focus');
+    async function expectPlainHeadings(body: Locator) {
+      const headings = body.locator('h1, h2, h3, h4, h5, h6');
+      expect(await headings.locator('a').count()).toBe(0);
+      const first = headings.first();
+      await hoverOrTap(first);
+      await expect(first).not.toHaveCSS('cursor', 'pointer');
+      await expect(first).toHaveCSS('text-decoration-line', 'none');
     }
 
     async function hoverOrTap(link: Locator) {
@@ -416,12 +495,16 @@ test.describe('preview renders committed article like production', () => {
   // LIVE-ONLY (quota-dependent): the single live happy-path test in this
   // file. Hits the real api.github.com; fails with the honest zh-TW quota
   // message (not an app bug) when the 60/hr unauthenticated quota is spent.
-  test('renders the example article fetched from GitHub main', { tag: '@live' }, async ({ page }) => {
-    await page.goto('/preview?slug=example&branch=main');
-    const article = page.locator('[data-preview-article="example"]');
+  test('renders the fixture fetched from GitHub main', { tag: '@live' }, async ({ page }) => {
+    // Keep the real GitHub request, headers and ref; only relocate the content root.
+    await page.route('https://api.github.com/**/contents/content/articles/light-study.mdx?ref=main', (route) =>
+      route.continue({ url: route.request().url().replace('/contents/content/', '/contents/tests/fixtures/content/') })
+    );
+    await page.goto('/preview?slug=light-study&branch=main');
+    const article = page.locator('[data-preview-article="light-study"]');
     await expect(article).toBeVisible({ timeout: 60_000 });
 
-    await expect(article.locator('h1')).toHaveText('格式範例文章');
+    await expect(article.locator('h1')).toHaveText('光線練習：觀察陰影的方向');
     await expect(article.locator('[data-preview-body] h2')).toHaveText(EXPECTED_H2);
 
     // Same component census as the committed source: 2 Callouts, 1 Figure, no Model3D.
@@ -429,20 +512,16 @@ test.describe('preview renders committed article like production', () => {
     await expect(article.locator('[data-preview-body] figure').first()).toBeVisible();
     await expect(article.locator('figure.article-model')).toHaveCount(0);
 
-    // Cover: either the committed original or the honest placeholder.
-    const coverImg = article.locator('img[alt="攝影社成員在戶外觀察拍攝場景"]');
-    const coverPlaceholder = article.locator('[data-preview-missing-image]');
-    await expect(coverImg.or(coverPlaceholder).first()).toBeVisible();
+    await expect(article.locator('img[alt="攝影社成員在戶外觀察拍攝場景"]')).toHaveCount(0);
 
     // Figure image: generated srcset or honest placeholder, never silent.
     const figureImg = article.locator('[data-preview-body] figure img[alt="不同光線條件下的攝影練習場景"]');
     const figurePlaceholder = article.locator('[data-preview-body] [data-preview-missing-image]');
     await expect(figureImg.or(figurePlaceholder).first()).toBeVisible();
 
-    // Production GFM + autolink behavior: table renders, headings carry anchors.
+    // Production GFM and plain headings.
     await expect(article.locator('[data-preview-body] table')).toBeVisible();
-    const firstH2Link = article.locator('[data-preview-body] h2 a').first();
-    await expect(firstH2Link).toHaveAttribute('href', /#/);
+    await expect(article.locator('[data-preview-body] :is(h1,h2,h3,h4,h5,h6) a')).toHaveCount(0);
 
     // Noindex + honesty note + preview provenance footer.
     await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content', /noindex/);
@@ -531,7 +610,7 @@ test.describe('preview renders committed article like production', () => {
       /\/contents\/content\/articles\//,
       () => new Promise<never>(() => {})
     );
-    await page.goto('/preview?slug=example&branch=main');
+    await page.goto('/preview?slug=stalled&branch=main');
     const alert = page.locator('[data-preview-root] [role="alert"]');
     await expect(alert).toContainText('讀取失敗', { timeout: 60_000 });
     await expect(alert).toContainText('逾時');
@@ -551,9 +630,8 @@ test.describe('preview renders committed article like production', () => {
 
 test.describe('preview original fallback (states 2 and 3)', () => {
   const FIXTURE_SLUG = 'preview-original-fixture';
-  const FIXTURE_COVER = '/images/generated/articles/example/cover.jpg';
-  const FIXTURE_FIGURE =
-    '/images/generated/articles/example/6e249790-f77e-4889-b9c8-808725921dc1-contact-bg.jpg';
+  const FIXTURE_COVER = '/images/generated/articles/light-study/cover.jpg';
+  const FIXTURE_FIGURE = '/images/generated/articles/light-study/scene.jpg';
   const FIXTURE_MDX = [
     '---',
     'title: 原圖預覽夾具',
@@ -601,30 +679,21 @@ test.describe('preview original fallback (states 2 and 3)', () => {
     ].join(', ')).evaluate((element) => element.scrollIntoView({ behavior: 'instant', block: 'center' }));
   }
 
-  test('same-path replacement displays the cover from the requested branch', { tag: '@branch-preview' }, async ({ page }) => {
+  test('preview starts with the article body instead of a cover hero', { tag: '@branch-preview' }, async ({ page }) => {
     await stubFixtureMdx(page);
     await page.route(/articles\.manifest\.json$/, (route) =>
       route.fulfill({
         json: {
           items: {
-            'example/cover.jpg': { widths: [640] },
+            'light-study/cover.jpg': { widths: [640] },
             [FIXTURE_FIGURE.replace('/images/generated/articles/', '')]: { widths: [640] }
           }
         }
       })
     );
-    await page.route(/\/contents\/assets\/articles\/example\/cover\.jpg\?ref=preview%2Fchanged-cover$/, (route) =>
-      route.fulfill({
-        contentType: 'image/png',
-        headers: { 'Access-Control-Allow-Origin': '*' },
-        body: Buffer.from(STUB_PNG_B64, 'base64')
-      })
-    );
-    await page.goto(`/preview?slug=${FIXTURE_SLUG}&branch=preview%2Fchanged-cover`);
-    await approachOriginal(page, FIXTURE_COVER);
-    const cover = page.getByRole('img', { name: '夾具封面替代文字說明' });
-    await expect(cover).toHaveAttribute('src', /^blob:/);
-    await expect.poll(() => cover.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(1);
+    await page.goto(`/preview?slug=${FIXTURE_SLUG}&branch=main`);
+    await expect(page.locator('[data-preview-body] figure')).toBeVisible();
+    await expect(page.locator('[data-preview-article] header + [data-preview-body]')).toHaveCount(1);
   });
 
   test('manifest row missing → versioned original img + badge, no placeholder', async ({ page }) => {
@@ -645,20 +714,12 @@ test.describe('preview original fallback (states 2 and 3)', () => {
     const article = page.locator(`[data-preview-article="${FIXTURE_SLUG}"]`);
     await expect(article).toBeVisible({ timeout: 60_000 });
     await expect(article.locator('h1')).toHaveText('原圖預覽夾具');
-    await approachOriginal(page, FIXTURE_COVER);
     await approachOriginal(page, FIXTURE_FIGURE);
 
-    // Cover + figure both render the unprocessed original as blob: URLs…
     const originalImgs = article.locator('img[src^="blob:"]');
-    await expect(originalImgs.first()).toBeVisible({ timeout: 60_000 });
-    for (const alt of ['夾具封面替代文字說明', '夾具圖片替代文字說明']) {
-      await expect(article.locator(`img[alt="${alt}"][src^="blob:"]`)).toBeVisible();
-    }
-    // …each with the honest unprocessed-original badge…
-    const badges = article.locator('[data-preview-original-badge]');
-    await expect(badges).toHaveCount(2);
+    await expect(article.locator('img[alt="夾具圖片替代文字說明"][src^="blob:"]')).toBeVisible({ timeout: 60_000 });
+    await expect(article.locator('[data-preview-original-badge]')).toHaveCount(1);
     await expect(article.locator('figure [data-preview-original-badge]')).toContainText('尚未產生響應式衍生檔');
-    await expect(article.locator(`[data-preview-original-badge="${FIXTURE_COVER}"]`)).toContainText('封面原始檔案');
     // …and no dashed placeholder anywhere on the page.
     await expect(article.locator('[data-preview-missing-image]')).toHaveCount(0);
     // Single source by definition: original imgs carry no srcset.
@@ -682,14 +743,11 @@ test.describe('preview original fallback (states 2 and 3)', () => {
     await page.goto(`/preview?slug=${FIXTURE_SLUG}&branch=main`);
     const article = page.locator(`[data-preview-article="${FIXTURE_SLUG}"]`);
     await expect(article).toBeVisible({ timeout: 60_000 });
-    await approachOriginal(page, FIXTURE_COVER);
     await approachOriginal(page, FIXTURE_FIGURE);
 
-    // Cover + figure both keep the honest placeholder…
     const placeholders = article.locator('[data-preview-missing-image]');
-    await expect(placeholders).toHaveCount(2, { timeout: 60_000 });
+    await expect(placeholders).toHaveCount(1, { timeout: 60_000 });
     await expect(article.locator('figure [data-preview-missing-image]')).toContainText('圖片衍生檔尚未產生');
-    await expect(article.locator(`[data-preview-missing-image="${FIXTURE_COVER}"]`)).toContainText('無法讀取分支封面原圖');
     await expect(article.locator('[data-preview-original-badge]')).toHaveCount(0);
   });
 });

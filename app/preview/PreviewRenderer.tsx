@@ -1,7 +1,7 @@
 'use client';
 
 // Browser MDX compile + full article layout for `/preview`.
-// Layout mirrors `app/tutorial/[slug]/page.tsx` (same grid, type, cover,
+// Layout mirrors `app/tutorial/[slug]/page.tsx` (same grid, type,
 // prose, and license footer) so the preview looks like the article.
 // Deliberate gaps: no JSON-LD/SEO, no adjacent-article nav, and
 // frontmatter problems render as visible warnings instead of failing.
@@ -9,12 +9,13 @@ import Link from 'next/link';
 import { Component, createContext, memo, useContext, useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react';
 
 import ArticleProse, { articleProseComponents, FIGURE_SIZES } from '@/components/articles/ArticleProse';
+import { createArticleFigures } from '@/components/mdx/Figure';
 import Callout from '@/components/mdx/Callout';
 import Model3D from '@/components/mdx/Model3D';
 import { ARTICLE_LICENSE, ARTICLE_LICENSE_NOTICE } from '@/lib/article-license';
 import { getCategory } from '@/lib/article-settings';
 import { formatDate } from '@/lib/format';
-import { compilePreviewBody } from '@/lib/preview/pipeline';
+import { compilePreviewBody, type PreviewMdxModule } from '@/lib/preview/pipeline';
 import { fetchCommittedImageOriginal } from '@/lib/preview/github';
 import {
   loadPreviewManifest,
@@ -23,7 +24,7 @@ import {
   type PreviewImageSet,
   type PreviewManifest
 } from '@/lib/preview/manifest';
-import { previewReadingMinutes, type PreviewParsed } from '@/lib/preview/frontmatter';
+import type { PreviewParsed } from '@/lib/preview/frontmatter';
 
 type PreviewRendererProps = {
   slug: string;
@@ -50,7 +51,7 @@ class PreviewBodyBoundary extends Component<{ children: ReactNode }, { message: 
   }
 }
 
-function MissingImage({ src, label, isCover }: { src: string; label: string; isCover?: boolean }) {
+function MissingImage({ src, label }: { src: string; label: string }) {
   return (
     <span
       role="img"
@@ -58,17 +59,27 @@ function MissingImage({ src, label, isCover }: { src: string; label: string; isC
       data-preview-missing-image={src}
       className="block border border-dashed border-[var(--color-red)] bg-[rgba(104,19,28,0.08)] px-5 py-10 text-center text-[0.85rem] leading-[1.9] text-[var(--color-text)]"
     >
-      {isCover ? '無法讀取分支封面原圖' : '圖片衍生檔尚未產生'}：{src}
+      圖片衍生檔尚未產生：{src}
       <span className="mt-2 block text-[0.78rem] text-[var(--color-muted)]">
-        {isCover ? '請確認封面已提交到此分支，或稍後再試。' : '分支上的新圖片需等待建置產生衍生檔；合併並建置成功後會正常顯示。'}
+        分支上的新圖片需等待建置產生衍生檔；合併並建置成功後會正常顯示。
       </span>
     </span>
   );
 }
 
-function PreviewPicture({ set, alt, width, height, title, sizes = '(max-width: 767px) 100vw, 760px' }: { set: PreviewImageSet; alt: string; width?: number; height?: number; title?: string; sizes?: string }) {
+function PreviewPicture({ set, alt, width, height, title, sizes = FIGURE_SIZES }: { set: PreviewImageSet; alt: string; width?: number; height?: number; title?: string; sizes?: string }) {
   // eslint-disable-next-line @next/next/no-img-element -- Uses the generator's fallback and responsive variants.
-  const image = <img src={set.fallbackSrc} alt={alt} title={title} width={set.width ?? width} height={set.height ?? height} className="h-auto max-w-full" loading="lazy" decoding="async" />;
+  const image = <img
+    src={set.fallbackSrc}
+    alt={alt}
+    title={title}
+    width={set.width ?? width}
+    height={set.height ?? height}
+    style={set.width && set.height ? { aspectRatio: `${set.width} / ${set.height}` } : undefined}
+    className="h-auto max-w-full"
+    loading="lazy"
+    decoding="async"
+  />;
   if (!set.widths.length) return image;
   return (
     <picture className="contents">
@@ -112,7 +123,7 @@ function usePreviewOriginal(rel: string | null, branch: string) {
 
 /**
  * Render a committed original from the preview branch when the deployed
- * derivatives are missing or their match to the branch can't be proven.
+ * derivatives are missing.
  */
 function PreviewOriginalImage({
   rel,
@@ -121,8 +132,7 @@ function PreviewOriginalImage({
   alt,
   width,
   height,
-  title,
-  isCover
+  title
 }: {
   rel: string;
   branch: string;
@@ -131,9 +141,9 @@ function PreviewOriginalImage({
   width?: number;
   height?: number;
   title?: string;
-  isCover?: boolean;
 }) {
   const placeholderRef = useRef<HTMLSpanElement>(null);
+  const { measure } = useContext(PreviewMediaContext);
   const [nearby, setNearby] = useState(false);
   useEffect(() => {
     const placeholder = placeholderRef.current;
@@ -148,7 +158,7 @@ function PreviewOriginalImage({
   }, []);
 
   const { objectUrl, failed } = usePreviewOriginal(nearby ? rel : null, branch);
-  if (failed) return <MissingImage src={src} label={alt} isCover={isCover} />;
+  if (failed) return <MissingImage src={src} label={alt} />;
   if (!objectUrl) {
     return (
       <span
@@ -164,14 +174,13 @@ function PreviewOriginalImage({
   return (
     <span className="block">
       {/* eslint-disable-next-line @next/next/no-img-element -- The browser-owned blob URL is unavailable to the server image optimizer. */}
-      <img src={objectUrl} alt={alt} title={title} width={width} height={height} className="h-auto max-w-full" loading="lazy" decoding="async" />
+      <img src={objectUrl} alt={alt} title={title} width={width} height={height} className="h-auto max-w-full" loading="lazy" decoding="async"
+        onLoad={event => measure?.(src, event.currentTarget)} />
       <span
         data-preview-original-badge={src}
-        className="mt-2 block border-l-4 border-[var(--color-red)] pl-3 text-[0.78rem] leading-[1.9] text-[var(--color-muted)]"
+        className="mt-2 block border-l-4 border-[var(--color-red)] pl-3 text-[0.78rem] leading-[1.9] text-[var(--color-muted)] [dialog_&]:hidden"
       >
-        {isCover
-          ? '未處理原圖預覽：此為分支上的封面原始檔案。'
-          : '未處理原圖預覽：此為分支上的原始檔案，尚未產生響應式衍生檔；合併並建置成功後會改用最佳化圖片。'}
+        未處理原圖預覽：此為分支上的原始檔案，尚未產生響應式衍生檔；合併並建置成功後會改用最佳化圖片。
       </span>
     </span>
   );
@@ -185,7 +194,13 @@ type PreviewImageProps = {
   title?: string;
 };
 
-const PreviewMediaContext = createContext<{ branch: string; manifest: PreviewManifest | null }>({ branch: '', manifest: null });
+type OriginalDimensions = Record<string, { width: number; height: number }>;
+const PreviewMediaContext = createContext<{
+  branch: string;
+  manifest: PreviewManifest | null;
+  originals: OriginalDimensions;
+  measure?: (src: string, image: HTMLImageElement) => void;
+}>({ branch: '', manifest: null, originals: {} });
 
 function PreviewArticleImage({ src, alt = '', width, height, title, sizes }: PreviewImageProps & { sizes?: string }) {
   const { branch, manifest } = useContext(PreviewMediaContext);
@@ -201,37 +216,6 @@ function PreviewArticleImage({ src, alt = '', width, height, title, sizes }: Pre
   return <img src={src} alt={alt} title={title} width={width} height={height} className="h-auto max-w-full" loading="lazy" decoding="async" />;
 }
 
-function PreviewFigure({ caption, ...image }: PreviewImageProps & { caption?: string }) {
-  return (
-    <figure
-      className={`
-      article-figure
-      my-[3em]
-      [&_img]:h-auto
-      [&_img]:w-full
-      [&>figcaption]:mt-[0.8rem]
-      [&>figcaption]:text-right
-      [&>figcaption]:tracking-[0.1em]
-      [&>figcaption]:text-[var(--color-muted)]
-    `}
-    >
-      <PreviewArticleImage {...image} sizes={FIGURE_SIZES} />
-      {caption ? <figcaption>{caption}</figcaption> : null}
-    </figure>
-  );
-}
-
-function PreviewCover({ src, alt, branch }: { src: string; alt: string; branch: string }) {
-  // Editors replace covers at stable paths. The deployed manifest records
-  // paths, not content identity, so even a path hit may be a different cover.
-  const sourceRel = previewSourceRel(src);
-  if (sourceRel) {
-    return <PreviewOriginalImage rel={sourceRel} branch={branch} src={src} alt={alt} isCover />;
-  }
-  // eslint-disable-next-line @next/next/no-img-element -- Preserve unmanaged cover paths and their intrinsic dimensions.
-  return <img src={src} alt={alt} loading="eager" decoding="async" />;
-}
-
 function PreviewModel({ poster, ...props }: ComponentProps<typeof Model3D>) {
   const { branch, manifest } = useContext(PreviewMediaContext);
   const resolved = poster ? previewImageSet(poster, manifest) : null;
@@ -240,18 +224,27 @@ function PreviewModel({ poster, ...props }: ComponentProps<typeof Model3D>) {
   return <Model3D {...props} poster={missingRel ? objectUrl ?? undefined : poster} />;
 }
 
+function usePreviewDimensions(src: string) {
+  const { manifest, originals } = useContext(PreviewMediaContext);
+  const resolved = previewImageSet(src, manifest);
+  return resolved && 'set' in resolved ? resolved.set : originals[src] ?? null;
+}
+
 const previewComponents = {
   ...articleProseComponents,
   img: PreviewArticleImage,
-  Figure: PreviewFigure,
+  ...createArticleFigures(PreviewArticleImage, usePreviewDimensions),
   Callout,
   Model3D: PreviewModel
 };
 
 export default memo(function PreviewRenderer({ slug, branch, parsed }: PreviewRendererProps) {
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const [Content, setContent] = useState<React.ComponentType<any> | null>(null);
+  const [compiled, setCompiled] = useState<PreviewMdxModule | null>(null);
   const [manifest, setManifest] = useState<PreviewManifest | null>(null);
+  const [originals, setOriginals] = useState<OriginalDimensions>({});
+  function measure(src: string, { naturalWidth: width, naturalHeight: height }: HTMLImageElement) {
+    setOriginals(previous => previous[src] ? previous : { ...previous, [src]: { width, height } });
+  }
   const [manifestReady, setManifestReady] = useState(false);
   const [compileError, setCompileError] = useState<string | null>(null);
 
@@ -259,7 +252,7 @@ export default memo(function PreviewRenderer({ slug, branch, parsed }: PreviewRe
     let cancelled = false;
     compilePreviewBody(parsed.body).then(
       (module) => {
-        if (!cancelled) setContent(() => module.default);
+        if (!cancelled) setCompiled(module);
       },
       () => {
         if (!cancelled) setCompileError('文章內文編譯失敗，可能是 MDX 語法或元件用法錯誤；正式建置同樣會失敗。');
@@ -276,12 +269,12 @@ export default memo(function PreviewRenderer({ slug, branch, parsed }: PreviewRe
   }, [parsed]);
 
   const { data, warnings } = parsed;
-  const readingMinutes = previewReadingMinutes(parsed.body);
+  const Content = compiled?.default;
 
   return (
     <article data-preview-article={slug} data-preview-branch={branch}>
       {warnings.length > 0 ? (
-        <div role="note" aria-label="frontmatter 檢查" className="mx-auto max-w-[760px] px-8 max-[767px]:px-[1.2rem]">
+        <div role="note" aria-label="frontmatter 檢查" className="mx-auto max-w-[65rem] px-8 max-[767px]:px-4">
           <div className="border border-[var(--color-line)] border-l-[6px] border-l-[var(--color-red)] p-[1.4rem]">
             <p className="mb-[0.7rem] text-[0.64rem] uppercase tracking-[0.14em] text-[var(--color-muted)]">
               Frontmatter 注意（正式建置會失敗）
@@ -301,10 +294,9 @@ export default memo(function PreviewRenderer({ slug, branch, parsed }: PreviewRe
         className={`
         grid
         grid-cols-12
-        [padding:clamp(8.5rem,16vh,12rem)_var(--page-pad)_3.5rem]
+        [padding:5rem_var(--page-pad)_1.5rem]
         max-[767px]:block
-        max-[767px]:[padding-top:7.5rem]
-        max-[767px]:[padding-bottom:2.5rem]
+        max-[767px]:[padding-bottom:1.5rem]
       `}
       >
         <div
@@ -322,7 +314,7 @@ export default memo(function PreviewRenderer({ slug, branch, parsed }: PreviewRe
           text-[var(--color-muted)]
         `}
         >
-          <Link href="/tutorial">Tutorial / 文章索引</Link>
+          <Link href="/tutorial" className="max-[767px]:tracking-normal max-[767px]:[word-break:keep-all]">Tutorial / 文章索引</Link>
           <span className="min-w-0 wrap-anywhere text-right">
             Preview／{branch}／{slug}
           </span>
@@ -333,12 +325,12 @@ export default memo(function PreviewRenderer({ slug, branch, parsed }: PreviewRe
           min-h-[47vh]
           border-r
           border-[var(--color-line)]
-          p-[2rem_2rem_1rem_0]
+          p-[1.25rem_2rem_1rem_0]
           max-[980px]:col-[1/8]
           max-[767px]:min-h-0
           max-[767px]:border-r-0
           max-[767px]:border-b
-          max-[767px]:p-[1.5rem_0_3rem]
+          max-[767px]:p-[1rem_0_3rem]
         `}
         >
           <span
@@ -362,14 +354,14 @@ export default memo(function PreviewRenderer({ slug, branch, parsed }: PreviewRe
             id="preview-article-title"
             tabIndex={-1}
             className={`
-            mt-[clamp(3rem,8vh,7rem)]
+            mt-6
             scroll-mt-[calc(var(--header-height)+1rem)]
             max-w-[12em]
             text-[clamp(2.8rem,6vw,6.5rem)]
             font-semibold
             leading-[1.12]
             tracking-[-0.06em]
-            max-[767px]:mt-[3.5rem]
+            max-[767px]:mt-5
             max-[767px]:text-[clamp(2.6rem,12vw,4.3rem)]
           `}
           >
@@ -412,30 +404,18 @@ export default memo(function PreviewRenderer({ slug, branch, parsed }: PreviewRe
           `}
           >
             {data.date ? <span>{formatDate(data.date)}</span> : null}
-            <span>{readingMinutes} MIN READ</span>
+            {compiled && <span>{compiled.readingMinutes} MIN READ</span>}
             <span>{data.author}</span>
           </div>
         </div>
       </header>
-
-      {data.cover ? (
-        <div
-          className={`
-          relative
-          mx-[var(--page-pad)]
-          overflow-hidden
-        `}
-        >
-          <PreviewCover src={data.cover} alt={data.coverAlt ?? data.title} branch={branch} />
-        </div>
-      ) : null}
 
       <ArticleProse data-preview-body>
         {compileError ? (
           <p role="alert">{compileError}</p>
         ) : Content && manifestReady ? (
           <PreviewBodyBoundary>
-            <PreviewMediaContext value={{ manifest, branch }}>
+            <PreviewMediaContext value={{ manifest, branch, originals, measure }}>
               <Content components={previewComponents} />
             </PreviewMediaContext>
           </PreviewBodyBoundary>
@@ -447,11 +427,11 @@ export default memo(function PreviewRenderer({ slug, branch, parsed }: PreviewRe
       <footer
         className={`
         mx-auto
-        max-w-[760px]
+        max-w-[65rem]
         px-8
-        pb-32
-        max-[767px]:px-[var(--page-pad)]
-        max-[767px]:pb-20
+        pb-12
+        max-[767px]:px-4
+        max-[767px]:pb-8
       `}
       >
         <p

@@ -34,14 +34,14 @@ for (const stage of ['headers', 'body'] as const) {
       }));
     });
 
-    await assert.rejects(fetchCommittedMdx('example', 'main', 20), {
+    await assert.rejects(fetchCommittedMdx('photo', 'main', 20), {
       name: 'PreviewFetchError', kind: 'timeout', message: /逾時/
     });
     assert.deepEqual(requests.splice(0).map(({ host, signal }) => [host, signal.aborted]), [
       ['api.github.com', true]
     ]);
 
-    const image = fetchCommittedImageOriginal('example/stalled.jpg', 'main', 20);
+    const image = fetchCommittedImageOriginal('photo/stalled.jpg', 'main', 20);
     if (stage === 'headers') {
       await assert.rejects(image, { name: 'PreviewFetchError', kind: 'not-found' });
       assert.deepEqual(requests.map(({ host, signal }) => [host, signal.aborted]), [
@@ -97,7 +97,7 @@ test('A disconnected image body falls back to the alternate host', async (t) => 
       }
     }));
   });
-  const { objectUrl, byteSize } = await fetchCommittedImageOriginal('example/broken.jpg', 'main', 20);
+  const { objectUrl, byteSize } = await fetchCommittedImageOriginal('photo/broken.jpg', 'main', 20);
   URL.revokeObjectURL(objectUrl);
   assert.equal(byteSize, 3);
 });

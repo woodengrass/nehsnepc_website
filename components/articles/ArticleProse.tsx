@@ -2,8 +2,8 @@ import type { ComponentProps, ReactNode } from 'react';
 
 import MDXLink from '@/components/mdx/MDXLink';
 
-// 手機滿版；桌面從 760px 內文欄扣掉左右留白與邊框。
-export const FIGURE_SIZES = '(max-width: 767px) 100vw, calc(760px - 4rem - 2px)';
+// 手機滿版；桌面從內文欄扣掉左右留白與邊框。
+export const FIGURE_SIZES = '(max-width: 767px) 100vw, calc(min(100vw, 65rem) - 4rem - 2px)';
 
 type ArticleProseProps = {
   children: ReactNode;
@@ -14,18 +14,19 @@ export default function ArticleProse({ children, ...props }: ArticleProseProps) 
   return (
     <div {...props} className={`
       mx-auto
-      max-w-[760px]
-      border-x
-      border-[var(--color-line-soft)]
+      max-w-[65rem]
       px-8
-      py-24
-      text-[1.04rem]
+      pt-6
+      pb-12
+      text-xl
       leading-[2]
       text-[rgba(10,10,10,0.88)]
       [&>*:first-child]:mt-0
+      [&>*:last-child]:mb-0
       [&_:is(h1,h2,h3,h4,h5,h6)[id]]:scroll-mt-[calc(var(--header-height)+2rem)]
       [&_h2]:relative
-      [&_h2]:my-[3em]
+      [&_h2]:mt-12
+      [&_h2]:mb-5
       [&_h2]:border-t
       [&_h2]:border-[var(--color-line)]
       [&_h2]:pt-4
@@ -38,13 +39,16 @@ export default function ArticleProse({ children, ...props }: ArticleProseProps) 
       [&_h2]:before:h-1
       [&_h2]:before:w-16
       [&_h2]:before:bg-[var(--color-red)]
-      [&_h3]:my-[2.5em]
+      [&_h3]:mt-8
+      [&_h3]:mb-3
       [&_h3]:text-[1.35rem]
       [&_h3]:font-semibold
       [&_h3]:leading-[1.45]
       [&_h4]:font-semibold
       [&_h4]:leading-[1.45]
       [&_p]:mb-[1.6em]
+      [&_p_img]:mx-auto
+      [&_p_img]:max-h-[88svh]
       [&_a]:border-b
       [&_a]:border-[rgba(10,10,10,0.48)]
       [&_a]:transition-[color,border-color]
@@ -107,14 +111,16 @@ export default function ArticleProse({ children, ...props }: ArticleProseProps) 
       [&_td]:border-[var(--color-line)]
       [&_td]:p-[0.65em_0.9em]
       [&_td]:text-left
-      [&_:is(.article-figure,.article-model)]:my-[3em]
+      [&_:is(.article-figure,.article-model)]:my-8
       [&_:is(.article-figure,.article-model)>figcaption]:text-sm
-      max-[767px]:border-0
-      max-[767px]:px-[var(--page-pad)]
-      max-[767px]:py-16
+      max-[767px]:px-4
+      max-[767px]:pt-4
+      max-[767px]:pb-8
       max-[767px]:text-base
-      max-[767px]:[&_:is(.article-figure,.article-model)]:mx-[calc(-1*var(--page-pad))]
-      max-[767px]:[&_:is(.article-figure,.article-model)>figcaption]:px-[var(--page-pad)]
+      max-[767px]:[&_h2]:mt-10
+      max-[767px]:[&_h2]:mb-4
+      max-[767px]:[&_.article-model]:-mx-4
+      max-[767px]:[&_:is(.article-figure,.article-model)>figcaption]:px-4
     `}>
       {children}
     </div>

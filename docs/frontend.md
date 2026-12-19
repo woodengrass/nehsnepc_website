@@ -10,7 +10,9 @@ The visual direction is Commercial Swiss plus editorial photography and restrain
 
 The project uses native `<picture>` and `<img>` rather than `next/image` in most places, so the application owns `srcset`, `sizes`, loading priority, decoding, and crop behavior. Generated AVIF/WebP variants are committed outputs of `npm run images:build`; the normal build does not regenerate them.
 
-Body classes identify the owners of global scroll locks (`menu-open`, `has-modal`, `is-focus-locked`). The navigation lock also applies to the document element, so the viewport stays still while the menu itself can scroll. Every client component that sets a lock must remove it during cleanup, including failed initialization and React Strict Mode remounts.
+Article figures scale down as a unit with their captions so readers can see the entire photograph with room for attribution. Comparisons preserve left/right references and equal columns, fitting both to the taller frame. When height permits they extend beyond the prose column, edge to edge on phones, with individual enlargement for close inspection.
+
+Body classes identify the owners of global scroll locks (`menu-open`, `has-modal`, `is-focus-locked`). Article comparisons use the native dialog’s `:modal` state so closing or unmounting releases the lock automatically. Navigation and comparison locks also apply to the document element, so the viewport stays still. Every client component that sets a lock must remove it during cleanup, including failed initialization and React Strict Mode remounts.
 
 Separate wrappers let admin surfaces suppress site chrome with CSS and no layout JavaScript. The fixed navigation trigger overlays the top-right corner and reserves no header space. The menu centers its English destination list and can scroll in short viewports.
 

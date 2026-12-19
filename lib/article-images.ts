@@ -38,7 +38,7 @@ type ArticleManifest = {
 };
 
 export type ArticleImageSet = {
-  /** Source-relative path, e.g. `example/cover.jpg`. */
+  /** Source-relative path, e.g. `<slug>/cover.jpg`. */
   rel: string;
   /** Measured non-upscaled widths from the manifest. */
   widths: number[];

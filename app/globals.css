@@ -64,12 +64,14 @@
   }
 
   body.menu-open,
-  body.has-modal {
+  body.has-modal,
+  body:has(.article-figure dialog:modal) {
     overflow: hidden;
   }
 
   /* The document element is the viewport scroller; locking body alone is insufficient. */
-  html:has(body.menu-open) {
+  html:has(body.menu-open),
+  html:has(.article-figure dialog:modal) {
     overflow: hidden;
     overscroll-behavior: none;
   }
@@ -102,8 +104,16 @@
   }
 
   ::selection {
-    color: var(--color-text);
+    color: var(--color-paper);
     background: var(--color-red);
+  }
+
+  /* WebKit 的 RenderBlock::selectionGaps 會略過跨欄元素，只繪製文字反白。
+     目前全站沒有多欄排版；日後使用 columns 時需在欄內重設為 auto。 */
+  @supports (-webkit-nbsp-mode: space) {
+    * {
+      column-span: all;
+    }
   }
 
   img {

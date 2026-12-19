@@ -67,7 +67,7 @@ export default function LicensingPage() {
           重用時請註明作者與原文出處、附上授權連結，並說明是否做過修改。若散布改作，須以相同授權發布。
         </p>
         <p className="mt-2">
-          標示範例：改編自 NEHS 攝影社〈<a href={`${repositoryFiles}/content/articles/example.mdx`} className={linkClass}>格式範例文章</a>〉
+          標示範例：改編自 NEHS 攝影社〈文章標題〉（原文網址）
           （<a href={ARTICLE_LICENSE.canonicalUrl} className={linkClass}>{ARTICLE_LICENSE.name}</a>）；已節錄並調整段落順序。
         </p>
         <p className="mt-3 flex flex-wrap gap-x-5 gap-y-1">
