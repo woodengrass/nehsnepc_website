@@ -19,6 +19,7 @@
  * connection, malformed slug) are asserted in Traditional Chinese.
  */
 import { readFileSync } from 'node:fs';
+import sharp from 'sharp';
 import { Document, NodeIO } from '@gltf-transform/core';
 import { expect, test, type Locator, type Page, type Route } from '@playwright/test';
 
@@ -160,6 +161,51 @@ test.describe('branch preview submissions', () => {
     }
     await expect(page.locator('[data-preview-article]')).toHaveAttribute('data-preview-article', 'newer');
     await expect(page.getByRole('alert').filter({ hasText: '逾時' })).toHaveCount(0);
+  });
+
+  test('comparison zoom enlarges landscape photos and keeps the reading position on Escape', async ({ page }) => {
+    await page.setViewportSize({ width: 844, height: 390 });
+    const width = 900, height = 660;
+    const body = await sharp({ create: { width, height, channels: 3, background: '#e62' } }).jpeg().toBuffer();
+    await page.route(ARTICLE_REQUEST, route => fulfillArticle(route, fixture(
+      `<ComparisonFigure leftSrc="${PHOTO_PATH}" leftAlt="左圖" leftLabel="A" rightSrc="${PHOTO_PATH}" rightAlt="右圖" rightLabel="B" />\n\n${FAR_CONTENT}`
+    )));
+    await page.route(/articles\.manifest\.json$/, route => route.fulfill({
+      json: { items: { 'preview-fixture/branch-photo.jpg': { width, height, widths: [] } } }
+    }));
+    await page.route(PHOTO_PATH, route => route.fulfill({ body, contentType: 'image/jpeg' }));
+    await page.goto('/preview?slug=photo');
+    const trigger = page.getByRole('button', { name: '放大A：左圖' });
+    await trigger.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+    const thumbnail = (await trigger.locator('img').boundingBox())!;
+    const position = await page.evaluate(() => scrollY);
+    await trigger.click();
+    const image = page.getByRole('dialog').locator('img');
+    await image.evaluate((img: HTMLImageElement) => img.decode());
+    const box = (await image.boundingBox())!;
+    expect.soft(Math.min(box.height, box.width * height / width)).toBeGreaterThan(thumbnail.height);
+    await page.mouse.wheel(0, 950);
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await page.keyboard.press('Escape');
+    await expect(trigger).toBeFocused();
+    expect.soft(await page.evaluate(() => scrollY)).toBe(position);
+    await expect(trigger).toBeInViewport({ timeout: 1000 });
+  });
+
+  test('a portrait original and its caption share the published figure height cap', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const body = await sharp({ create: { width: 800, height: 1000, channels: 3, background: '#e62' } }).jpeg().toBuffer();
+    await page.route(ARTICLE_REQUEST, route => fulfillArticle(route, fixture(
+      `<Figure src="${PHOTO_PATH}" alt="分支原圖" caption="圖說" />`
+    )));
+    await page.route(/articles\.manifest\.json$/, route => route.fulfill({ json: { items: {} } }));
+    await page.route(PHOTO_REQUEST, route => route.fulfill({ body, headers: CORS, contentType: 'image/jpeg' }));
+    await page.goto('/preview?slug=portrait');
+    const figure = page.locator('figure');
+    await figure.scrollIntoViewIfNeeded();
+    await figure.locator('img').evaluate((img: HTMLImageElement) => img.decode());
+    expect((await figure.locator('img').boundingBox())!.height).toBeCloseTo(792, 0);
+    expect((await figure.locator('figcaption').boundingBox())!.width).toBeCloseTo(634, 0);
   });
 
   test('comparison photos cover the menu and show focus only for keyboard use', async ({ page, hasTouch }) => {

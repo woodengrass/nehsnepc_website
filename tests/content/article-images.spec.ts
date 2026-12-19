@@ -24,6 +24,28 @@ function imageFixture() {
   };
 }
 
+test('validation rejects different extensions sharing a derivative basename in one directory', () => {
+  const { root } = imageFixture();
+  try {
+    const validator = 'scripts/validate_articles.ts';
+    for (const file of [validator, 'app/rss.xml/route.ts', 'app/sitemap.ts', 'tsconfig.json']) {
+      cpSync(file, path.join(root, file));
+    }
+    writeFileSync(path.join(root, 'content/articles/probe.mdx'),
+      `---\ntitle: Probe\ndescription: Fixture\ncategory: basic\ndate: 2026-01-01\ncover: ${imagePath('cover')}\ncoverAlt: Probe cover\n---\n\n<h2><a href="/lens">Light</a></h2>`);
+    writeFileSync(path.join(root, source, 'cover.jpg'), 'cover');
+    const validate = () => spawnSync(process.execPath, ['--import', 'tsx', validator], { cwd: root, encoding: 'utf8' });
+    const valid = validate();
+    expect(valid.status, valid.stdout + valid.stderr).toBe(0);
+    writeFileSync(path.join(root, source, 'cover.png'), 'inline');
+    const collision = validate();
+    expect(collision.status, collision.stdout + collision.stderr).toBe(1);
+    expect(collision.stdout).toMatch(/cover\.jpg.*cover\.png.*rename/i);
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
+});
+
 test('prebuild image generator rejects referenced empty, oversize, and symlinked sources', () => {
   const { root, run } = imageFixture();
   try {

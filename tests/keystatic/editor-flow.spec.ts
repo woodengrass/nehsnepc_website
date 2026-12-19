@@ -179,6 +179,10 @@ test.describe('editor flow: components + keyboard + mobile', () => {
       await expect(page.getByRole('heading', { name: '教學文章編輯' })).toBeVisible();
       await expect(page.getByRole('link', { name: '前往編輯器' })).toBeVisible();
       await page.screenshot({ path: path.join(EVIDENCE_DIR, 'flow-mobile-admin.png') });
+      await page.getByText('內文與圖片操作').click();
+      const guide = await page.locator('details[open]').innerText();
+      expect.soft(guide).toContain('ComparisonFigure');
+      expect(guide).not.toMatch(/三種自訂區塊|寬度|高度/);
 
       await page.goto('/keystatic', { waitUntil: 'domcontentloaded' });
       await expectDashboard(page);
