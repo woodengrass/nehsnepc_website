@@ -1,0 +1,42 @@
+/* GenWanMin2TW v2.100. Keep Latin text in the existing Noto Serif TC face. */
+@font-face {
+  font-family: 'GenWan Min TW';
+  src: url('/fonts/genwan/300.woff2') format('woff2');
+  font-weight: 300;
+  font-display: swap;
+  unicode-range: U+2E80-9FFF, U+F900-FAFF, U+FE10-FE6F, U+FF00-FFEF, U+20000-323AF;
+}
+
+@font-face {
+  font-family: 'GenWan Min TW';
+  src: url('/fonts/genwan/400.woff2') format('woff2');
+  font-weight: 400;
+  font-display: swap;
+  unicode-range: U+2E80-9FFF, U+F900-FAFF, U+FE10-FE6F, U+FF00-FFEF, U+20000-323AF;
+}
+
+@font-face {
+  font-family: 'GenWan Min TW';
+  src: url('/fonts/genwan/500.woff2') format('woff2');
+  font-weight: 500;
+  font-display: swap;
+  unicode-range: U+2E80-9FFF, U+F900-FAFF, U+FE10-FE6F, U+FF00-FFEF, U+20000-323AF;
+}
+
+@font-face {
+  font-family: 'GenWan Min TW';
+  src: url('/fonts/genwan/600.woff2') format('woff2');
+  /* SemiBold is the heaviest face distributed for GenWan TW. */
+  font-weight: 600 700;
+  font-display: swap;
+  unicode-range: U+2E80-9FFF, U+F900-FAFF, U+FE10-FE6F, U+FF00-FFEF, U+20000-323AF;
+}
+
+/* New articles can use characters outside the compact site subsets. */
+@font-face {
+  font-family: 'GenWan Min TW Extended';
+  src: url('/fonts/genwan/extended.woff2') format('woff2');
+  font-weight: 400;
+  font-display: swap;
+  unicode-range: U+2E80-9FFF, U+F900-FAFF, U+FE10-FE6F, U+FF00-FFEF, U+20000-323AF;
+}
