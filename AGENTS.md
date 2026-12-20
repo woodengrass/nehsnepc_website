@@ -232,7 +232,7 @@ Vercel. `vercel.json` only holds legacy redirects (`/pages/about.html` → `/abo
 ## Gotchas
 
 - `params` in Next 16 pages is a Promise — always `await params`.
-- Noto Serif TC is not self-hosted; the root layout loads it through a Google Fonts stylesheet at runtime.
+- Chinese uses self-hosted GenRyu Min TW. The root layout loads Noto Serif TC from Google Fonts for Latin text and fallback.
 - Heavy libraries (Three.js, GSAP, model-viewer) must stay isolated from shared components/layout. Do not state exact bundle sizes without measuring the current production build.
 - The About page locks scrolling (`body.is-focus-locked`) until focus is reached; check `prefers-reduced-motion` if it loads stuck.
 - `AboutExperience` creates its ScrollTriggers only once the scene can take over and reverts their GSAP context on fallback or unmount.

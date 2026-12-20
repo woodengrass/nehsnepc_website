@@ -1,9 +1,10 @@
 @import 'tailwindcss';
+@import './styles/genryu.css';
 
 /* 只有需要產生 Tailwind utility（font-source）的 token 放在 @theme；
    其餘設計 token 定義在下方 :root，經由 var() 使用。 */
 @theme {
-  --font-source: 'Noto Serif TC', 'Source Han Serif TC', 'Source Han Serif', 'Songti TC', serif;
+  --font-source: 'GenRyu Min TW', 'GenRyu Min TW Extended', 'Noto Serif TC', 'Source Han Serif TC', 'Source Han Serif', 'Songti TC', serif;
 }
 
 @custom-variant film-short (@media (max-height:740px));
@@ -32,7 +33,6 @@
     --color-ink: #0a0a0a;
     --color-red: #c41e2a;
     --color-blue: #1e4d7a;
-    --font-source: 'Noto Serif TC', 'Source Han Serif TC', 'Source Han Serif', 'Songti TC', serif;
     --font-heading: var(--font-source);
     --font-body: var(--font-source);
     --page-pad: clamp(1.25rem, 4vw, 4.5rem);
