@@ -20,7 +20,7 @@ The shared keyboard focus indicator is a single ink outline.
 
 ## External Contracts
 
-Chinese uses self-hosted [源流明體 TW (月版) v2.100](https://github.com/ButTaiwan/genryu-font/releases/tag/v2.100) under the SIL Open Font License. The WOFF2 subsets cover site and article text in five weights. New characters can load the larger regular-weight CJK file, so publication does not require regenerating fonts. Latin text and missing glyphs retain Noto Serif TC via Google Fonts, with system fallbacks if blocked. The Open Graph image renderer embeds no CJK fonts, so the generated image stays Latin-only by design.
+Chinese uses self-hosted [源雲明體 TW (月版) v2.100](https://github.com/ButTaiwan/genwan-font/releases/tag/v2.100) under the SIL Open Font License. The WOFF2 subsets cover site and article text in four weights, using SemiBold for bold Chinese because it is the heaviest available face. New characters can load the larger regular-weight CJK file, so publication does not require regenerating fonts. Latin text and missing glyphs retain Noto Serif TC via Google Fonts, with system fallbacks if blocked. The Open Graph image renderer embeds no CJK fonts, so the generated image stays Latin-only by design.
 
 ## History
 

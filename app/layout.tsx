@@ -33,7 +33,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       <head>
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
-        {/* 源流明體由本站提供，英數與缺字沿用 Noto Serif TC。 */}
+        {/* 源雲明體由本站提供，英數與缺字沿用 Noto Serif TC。 */}
         {/* eslint-disable-next-line @next/next/no-page-custom-font -- The App Router root layout already loads this stylesheet site-wide. */}
         <link
           href="https://fonts.googleapis.com/css2?family=Noto+Serif+TC:wght@400..700&display=swap"
