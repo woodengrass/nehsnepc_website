@@ -27,7 +27,7 @@ body.is-focus-locked {
   --focus-error: 0;
   --split-offset: 0px;
   --exit-travel: 220lvh;
-  --font-about-cjk: 'Noto Serif TC', serif;
+  --font-about-cjk: var(--font-source);
   position: relative;
   overflow-x: clip;
   background: #080808;

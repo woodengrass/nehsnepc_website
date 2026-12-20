@@ -84,7 +84,9 @@ export default function LicensingPage() {
           {' '}與 <a href={`${repositoryFiles}/LICENSING.md`} className={linkClass}>專案授權說明</a>。
         </p>
         <p className="mt-2">
-          第三方字型與函式庫保留原授權，例如 Noto Serif TC（SIL Open Font License 1.1）、
+          第三方字型與函式庫保留原授權，例如
+          <a href="/fonts/genryu/OFL.txt" className={linkClass}>源流明體</a>
+          與 Noto Serif TC（SIL Open Font License 1.1）、
           GSAP（GSAP Standard License）及 model-viewer（Apache-2.0）。
         </p>
       </section>
