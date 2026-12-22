@@ -162,7 +162,7 @@ The goal is to minimize unnecessary complexity.
 - `pnpm admin:dev` — run the dev server with Keystatic local editing on `127.0.0.1`
 - `pnpm hunt:dev` — build and run the local photo hunt Worker on `127.0.0.1:8787`; wait for both temporary passwords. Miniflare keeps local data in `.agent/hunt-data/` and intercepts OpenAI calls. Restart after Worker edits.
 - `pnpm dev` — in another terminal open `http://127.0.0.1:3000/tools/photo-hunt`; use separate browser profiles for officers and members. Stop both terminals with Ctrl-C.
-- `pnpm hunt:build` — create `hunt/.cloudflare/output/v1` and type-check the Worker. For a deployment dry run, from `hunt/` run `../node_modules/.bin/cf deploy --prebuilt --dry-run` (see `hunt/local-worker-build.adr.md`).
+- `pnpm hunt:build` — create `hunt/.cloudflare/output/v1` and type-check the Worker. For a deployment dry run, from `hunt/` run `../node_modules/.bin/cf deploy --prebuilt --dry-run --secrets-file "$HOME/.nehs-hunt-secrets.json"` (see `docs/technical-stack.md#photo-hunt`).
 - `pnpm test:hunt` — build, run local Worker checks and play the event in Chromium on ports 3210/8788. `HUNT_EVIDENCE=1 pnpm test:hunt` saves phone captures to `.agent/evidence/photo-hunt/`.
 - `pnpm build` — validate articles, generate their images, then run the production Next.js build with TypeScript validation
 - `pnpm lint` — run ESLint with the Next.js Core Web Vitals and TypeScript presets
