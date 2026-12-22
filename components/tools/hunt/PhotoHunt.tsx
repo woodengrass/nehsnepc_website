@@ -291,6 +291,10 @@ export default function PhotoHunt() {
             {hunt && hunt.role !== 'guest' && <button onClick={async () => {
               try {
                 await request('/logout');
+                setHunt(previous => previous && {
+                  role: 'guest', event: previous.event, phase: previous.phase, targets: [], attempts: [], ranking: [],
+                });
+                // refresh advances the generation before fetching, invalidating any signed-in response.
                 await refresh();
               } catch (e) {
                 setError((e as Error).message);
