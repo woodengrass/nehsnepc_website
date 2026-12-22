@@ -1,7 +1,7 @@
 import { verdicts, type Hunt, type Target, type Attempt } from '../lib/hunt/contract';
 import { fields, login, Problem, viewer, type Viewer } from './auth';
 import { judge } from './judge';
-import { photo, purge, serve } from './photos';
+import { photo, photoCanPublish, purge, serve, stagePhoto, sweepUnreferencedPhotos } from './photos';
 
 const retention = 30 * 86400000;
 const missing = () => new Problem(404, '找不到這筆資料。');
@@ -40,10 +40,12 @@ async function state(env: Env, user: Viewer, event: Hunt['event'], status: Hunt[
 async function addTarget(req: Request, env: Env, id: string, area?: string) {
   if (!area || area.length > 80) throw new Problem(400, '請填寫 80 字以內的搜尋範圍。');
   const key = `targets/${crypto.randomUUID()}`;
-  await env.PHOTOS.put(key, await photo(req, env));
-  const saved = await env.DB.prepare('INSERT INTO targets VALUES (?,?,?) ON CONFLICT(id) DO NOTHING')
-    .bind(id, area, key).run();
-  if (!saved.meta.changes) await env.PHOTOS.delete(key);
+  const publishBy = await stagePhoto(env, key, await photo(req, env));
+  const saved = await env.DB.prepare(`INSERT INTO targets SELECT ?,?,?
+    WHERE ${photoCanPublish} ON CONFLICT(id) DO NOTHING`).bind(id, area, key, publishBy).run();
+  if (!saved.meta.changes && !await env.DB.prepare('SELECT 1 FROM targets WHERE id=?').bind(id).first()) {
+    throw new Error('Target photo publication expired');
+  }
   return Response.json({});
 }
 
@@ -57,16 +59,15 @@ async function submit(req: Request, env: Env, ctx: ExecutionContext, member: str
   // Concurrent retries own distinct R2 objects. Only the winning insert may start a comparison.
   const bytes = await photo(req, env);
   const key = `members/${member}/${crypto.randomUUID()}`;
-  await env.PHOTOS.put(key, bytes);
+  const publishBy = await stagePhoto(env, key, bytes);
   const now = Date.now();
   const seq = await env.DB.prepare(`INSERT INTO attempts(member,target,request,photo,sent)
-    SELECT ?,?,?,?,? WHERE EXISTS (SELECT 1 FROM members WHERE id=?)
+     SELECT ?,?,?,?,? WHERE ${photoCanPublish} AND EXISTS (SELECT 1 FROM members WHERE id=?)
     AND EXISTS (SELECT 1 FROM event WHERE start<=? AND end>?)
     AND NOT EXISTS (SELECT 1 FROM attempts WHERE member=? AND target=? AND sent>?)
     ON CONFLICT(member,request) DO NOTHING RETURNING seq`)
-    .bind(member, target, request, key, now, member, now, now, member, target, now - 3000).first<number>('seq');
+     .bind(member, target, request, key, now, publishBy, member, now, now, member, target, now - 3000).first<number>('seq');
   if (!seq) {
-    await env.PHOTOS.delete(key);
     const replay = await previous.first();
     if (replay) return Response.json(replay);
     throw new Problem(429, '請確認活動仍開放，間隔三秒再上傳。');
@@ -131,7 +132,6 @@ async function route(req: Request, env: Env, ctx: ExecutionContext) {
     const remove = path.match(/^\/remove\/([\da-f-]{36})$/);
     if (!remove) throw missing();
     await env.DB.prepare('DELETE FROM members WHERE id=?').bind(remove[1]).run();
-    await purge(env, `members/${remove[1]}/`);
   }
   return Response.json({});
 }
@@ -159,6 +159,7 @@ export default {
   async scheduled(controller, env) {
     const now = controller.scheduledTime;
     if (phase(await schedule(env), now) === 'expired') await purge(env, 'members/');
+    await sweepUnreferencedPhotos(env, now);
     await env.DB.batch([
       env.DB.prepare('DELETE FROM sessions WHERE expires<=?').bind(now),
       env.DB.prepare('DELETE FROM logins WHERE minute<?').bind(Math.floor(now / 60000)),

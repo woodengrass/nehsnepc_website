@@ -1,6 +1,16 @@
 import { Problem } from './auth';
 
 const invalid = () => new Problem(415, '照片無法讀取，請改用較小的 JPEG，或將照片截圖後再試。');
+const publishWindow = 60_000;
+const sweepGrace = 5 * 60_000;
+const dbTime = "unixepoch('subsec') * 1000";
+export const photoCanPublish = `${dbTime} < ?`;
+
+export async function stagePhoto(env: Env, key: string, bytes: Uint8Array) {
+  const publishBy = Date.now() + publishWindow;
+  await env.PHOTOS.put(key, bytes, { customMetadata: { publishBy: String(publishBy) } });
+  return publishBy;
+}
 
 // Images can preserve copyright EXIF. Keep only a still WebP's encoded pixels;
 // discard extended headers, EXIF, XMP, C2PA and any trailing data before R2.
@@ -49,5 +59,27 @@ export async function purge(env: Env, prefix: string) {
     const page = await env.PHOTOS.list({ prefix });
     if (page.objects.length) await env.PHOTOS.delete(page.objects.map(item => item.key));
     if (!page.truncated) return;
+  }
+}
+
+export async function sweepUnreferencedPhotos(env: Env, now: number) {
+  for (const prefix of ['targets/', 'members/']) {
+    let cursor: string | undefined;
+    do {
+      const page: R2Objects = await env.PHOTOS.list({ prefix, cursor, include: ['customMetadata'] });
+      const candidates = page.objects.filter(item => item.uploaded.getTime() <= now - sweepGrace);
+      if (candidates.length) {
+        const deadlines = Object.fromEntries(candidates.map(item => [item.key, Number(item.customMetadata?.publishBy ?? 0)]));
+        // Compare the same deadline on the D1 primary for both publication and
+        // cleanup. A delayed INSERT cannot create a reference after this read.
+        const { results } = await env.DB.prepare(`SELECT key AS photo FROM json_each(?)
+          WHERE value <= ${dbTime}
+            AND NOT EXISTS (SELECT 1 FROM targets WHERE photo=key)
+            AND NOT EXISTS (SELECT 1 FROM attempts WHERE photo=key)`)
+          .bind(JSON.stringify(deadlines)).all<{ photo: string }>();
+        if (results.length) await env.PHOTOS.delete(results.map(item => item.photo));
+      }
+      cursor = page.truncated ? page.cursor : undefined;
+    } while (cursor);
   }
 }
