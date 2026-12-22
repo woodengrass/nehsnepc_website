@@ -1,40 +1,89 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
+import { isDeepStrictEqual } from 'node:util';
 import { Miniflare, Response, convertV4MiniflareOptions } from 'miniflare';
+import sharp from 'sharp';
+
+const choice = { type: 'string', enum: ['yes', 'no', 'uncertain'] };
+const photoFormat = {
+  type: 'json_schema', name: 'photo_match', strict: true,
+  schema: { type: 'object', properties: { object: choice, angle: choice },
+    required: ['object', 'angle'], additionalProperties: false },
+};
+
+async function validImage(item: { type?: string; detail?: string; image_url?: string } | null) {
+  if (item?.type !== 'input_image' || item.detail !== 'high' || typeof item.image_url !== 'string') return false;
+  const encoded = item.image_url.match(/^data:image\/webp;base64,([A-Za-z0-9+/]+={0,2})$/)?.[1];
+  if (!encoded) return false;
+  const bytes = Buffer.from(encoded, 'base64');
+  if (bytes.toString('base64') !== encoded) return false;
+  const metadata = await sharp(bytes).metadata().catch(() => null);
+  return metadata?.format === 'webp';
+}
+
+export function simulateJudge(key: string) {
+  let calls = 0;
+  return {
+    calls: () => calls,
+    async fetch(req: Pick<Request, 'method' | 'url' | 'json'> & { headers: Pick<Headers, 'get'> }) {
+      if (req.url !== 'https://api.openai.com/v1/responses') return new Response(null, { status: 403 });
+      if (req.headers.get('Authorization') !== `Bearer ${key}`) return new Response(null, { status: 401 });
+      if (req.method !== 'POST' || req.headers.get('Content-Type') !== 'application/json') {
+        return new Response(null, { status: 400 });
+      }
+      const body = await req.json().catch(() => null) as {
+        model?: string; store?: boolean; instructions?: string;
+        input?: { role?: string; content?: Parameters<typeof validImage>[0][] }[];
+        text?: { format?: unknown };
+      } | null;
+      const message = body?.input?.[0];
+      if (body?.model !== 'gpt-5.4-mini-2026-03-17' || body.store !== false ||
+          typeof body.instructions !== 'string' || !body.instructions.trim() ||
+          !isDeepStrictEqual(body.text?.format, photoFormat) ||
+          !Array.isArray(body.input) || body.input.length !== 1 || message?.role !== 'user' ||
+          !Array.isArray(message.content) || message.content.length !== 2 ||
+          !(await Promise.all(message.content.map(validImage))).every(Boolean)) {
+        return new Response(null, { status: 400 });
+      }
+      const result = [
+        { object: 'yes', angle: 'yes' },
+        { object: 'yes', angle: 'no' },
+        { object: 'no', angle: 'no' },
+        null,
+      ][calls++ % 4];
+      if (!result) return new Response(null, { status: 429 });
+      return Response.json({
+        status: 'completed',
+        output: [{ type: 'message', content: [{ type: 'output_text', text: JSON.stringify(result) }] }],
+      });
+    },
+  };
+}
 
 // Only the local runtime intercepts outbound traffic. No simulation flag or
 // alternate AI endpoint exists in the deployable module.
-export async function localHunt(site: string, port = 0, persist = false) {
+export async function localHunt(site: string, port = 0, persist = false, wrap?: (entry: string) => string) {
   const admin = randomUUID().slice(0, 18);
   const password = randomUUID().slice(0, 13);
   // Use the standalone Vite build. See hunt/local-worker-build.adr.md.
   const bundle = 'hunt/.cloudflare/output/v1/workers/default';
   const config = JSON.parse(await readFile(`${bundle}/worker.config.json`, 'utf8'));
-  let calls = 0;
+  const entry = String(config.manifest.mainModule);
+  const scriptPath = `${bundle}/bundle/${entry}`;
+  const worker = wrap ? { modules: [
+    { type: 'ESModule' as const, path: 'faults.js', contents: wrap(`./${entry}`) },
+    { type: 'ESModule' as const, path: entry, contents: await readFile(scriptPath, 'utf8') },
+  ] } : { scriptPath, modules: true as const };
+  const key = randomUUID();
+  const judge = simulateJudge(key);
   const runtime = new Miniflare({
     ...convertV4MiniflareOptions({
-      scriptPath: `${bundle}/bundle/${config.manifest.mainModule}`, modules: true,
+      ...worker,
       compatibilityDate: config.compatibilityDate,
       host: '127.0.0.1', port, cf: false,
-      bindings: { SITE: site, ADMIN_PASSWORD: admin, EVENT_PASSWORD: password, OPENAI_API_KEY: randomUUID() },
+      bindings: { SITE: site, ADMIN_PASSWORD: admin, EVENT_PASSWORD: password, OPENAI_API_KEY: key },
       d1Databases: ['DB'], r2Buckets: ['PHOTOS'], images: { binding: 'IMAGES' },
-      async outboundService(req) {
-        if (req.url !== 'https://api.openai.com/v1/responses') return new Response(null, { status: 403 });
-        const { input } = await req.json() as { input: { content: { image_url?: string }[] }[] };
-        const images = input[0].content.filter(item => item.image_url?.startsWith('data:image/webp;base64,'));
-        if (images.length !== 2) return new Response(null, { status: 400 });
-        const result = [
-          { object: 'yes', angle: 'yes' },
-          { object: 'yes', angle: 'no' },
-          { object: 'no', angle: 'no' },
-          null,
-        ][calls++ % 4];
-        if (!result) return new Response(null, { status: 429 });
-        return Response.json({
-          status: 'completed',
-          output: [{ type: 'message', content: [{ type: 'output_text', text: JSON.stringify(result) }] }],
-        });
-      },
+      outboundService: judge.fetch,
     }),
     resourcePersistencePath: persist ? '.agent/hunt-data' : undefined,
     logRequests: false,
@@ -43,7 +92,7 @@ export async function localHunt(site: string, port = 0, persist = false) {
     const db = await runtime.getD1Database('DB');
     const schema = await readFile('hunt/migrations/0001_event.sql', 'utf8');
     await db.batch(schema.split(';').filter(sql => sql.trim()).map(sql => db.prepare(sql)));
-    return { runtime, admin, password, url: (await runtime.ready).origin, calls: () => calls };
+    return { runtime, admin, password, url: (await runtime.ready).origin, calls: judge.calls };
   } catch (error) {
     await runtime.dispose();
     throw error;
