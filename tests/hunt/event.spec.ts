@@ -95,6 +95,45 @@ test('officers and members play a whole photo hunt on separate phones', async ({
     await b.reload();
     await expect(b.getByRole('button', { name: '加入活動' })).toBeVisible();
     await capture(officer, 'removed');
+
+    const logoutFailures = [];
+    for (const [phone, role, privateContent] of [
+      [restored, 'member', restored.locator('[aria-label="我的個人代碼"], img, article')],
+      [officer, 'officer', officer.locator('img, article').or(officer.getByRole('heading', { name: /參加名單/ }))],
+    ] as const) {
+      const intercepted = Promise.withResolvers<void>();
+      const release = Promise.withResolvers<void>();
+      let calls = 0;
+      await phone.route('**/state', async interceptedRoute => {
+        if (++calls === 1) {
+          const oldState = await interceptedRoute.fetch();
+          intercepted.resolve();
+          await release.promise;
+          await interceptedRoute.fulfill({ response: oldState });
+        } else {
+          await interceptedRoute.abort();
+        }
+      });
+      await phone.getByRole('button', { name: '更新進度' }).click();
+      await intercepted.promise;
+      await phone.getByRole('button', { name: '登出' }).click();
+      await expect(phone.getByRole('alert').filter({ hasText: '連線中斷' })).toBeVisible();
+      await capture(phone, `logout-${role}-offline`);
+      logoutFailures.push([role, 'offline', await privateContent.count()]);
+      const stale = phone.waitForResponse(response => response.url().endsWith('/state') && response.ok());
+      release.resolve();
+      await (await stale).finished();
+      await phone.unrouteAll({ behavior: 'wait' });
+      await capture(phone, `logout-${role}-stale`);
+      logoutFailures.push([role, 'late state', await privateContent.count()]);
+      await phone.getByRole('button', { name: '更新進度' }).click();
+      await expect(phone.getByRole('button', { name: '加入活動' })).toBeVisible();
+      logoutFailures.push([role, 'logout button after recovery', await phone.getByRole('button', { name: '登出' }).count()]);
+    }
+    expect(logoutFailures).toEqual([
+      ['member', 'offline', 0], ['member', 'late state', 0], ['member', 'logout button after recovery', 0],
+      ['officer', 'offline', 0], ['officer', 'late state', 0], ['officer', 'logout button after recovery', 0],
+    ]);
   } finally {
     await Promise.all(phones.map(phone => phone.close()));
     await local.runtime.dispose();
