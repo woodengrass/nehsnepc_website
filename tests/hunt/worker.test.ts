@@ -6,7 +6,7 @@ import type { Hunt } from '../../lib/hunt/contract';
 
 const origin = 'http://127.0.0.1:3000';
 const minute = 60_000;
-const photo = await sharp('public/images/generated/hero-640.webp').resize(320).jpeg()
+const photo = await sharp('public/images/generated/hero-1280.webp').jpeg()
   .withExif({ IFD3: { GPSLatitudeRef: 'N', GPSLatitude: '24/1 45/1 0/1' } }).toBuffer();
 
 async function event(t: TestContext, start = Date.now() - minute) {
@@ -75,8 +75,15 @@ test('opening, membership, private originals, unique names, retries and a failed
   assert.deepEqual(attempts.map(a => a.verdict), ['review', 'wrong', 'angle', 'right']);
   const stored = await officer.request(`/attempts/${attempts[0].seq}`);
   const image = await sharp(await stored.arrayBuffer()).metadata();
-  assert.equal(image.width, 320);
+  assert.equal(image.width, 960);
   assert.equal(image.exif, undefined);
+  await officer.post('/attempts/2', { verdict: 'right' });
+  assert.deepEqual((await second.state()).ranking.slice(0, 2).map(r => [r.nickname, r.solved]), [['A', 1], ['B', 1]]);
+  await officer.post('/attempts/1', { verdict: 'wrong' });
+  await first.post(send, photo);
+  assert.equal((await first.state()).ranking[0].nickname, 'B');
+  assert.equal((await first.state()).attempts[0].verdict, 'wrong');
+  assert.equal(calls(), 4);
 });
 
 test('30 simultaneous uploads have exactly one verdict each in each of five rounds', async t => {

@@ -35,11 +35,11 @@ export type Viewer = Pick<Hunt, 'role' | 'self'>;
 
 export async function viewer(req: Request, env: Env): Promise<Viewer> {
   const token = cookie(req, env);
-  const row = token && await env.DB.prepare(`SELECT m.id, m.nickname, m.code FROM sessions s
+  const row = token && await env.DB.prepare(`SELECT s.member AS id, m.nickname, m.code FROM sessions s
     LEFT JOIN members m ON m.id=s.member WHERE token=? AND expires>?`)
     .bind(token, Date.now()).first<NonNullable<Hunt['self']>>();
   if (!row) return { role: 'guest' };
-  return row.id ? { role: 'member', self: row } : { role: 'officer' };
+  return row.id === null ? { role: 'officer' } : { role: 'member', self: row };
 }
 
 const invalid = () => new Problem(401, '密碼或個人代碼不正確。');
