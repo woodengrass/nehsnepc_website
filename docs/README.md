@@ -7,7 +7,7 @@ Implementation source of truth is the code. These documents record decisions, hi
 | Area | Document | Primary source files |
 | --- | --- | --- |
 | Shared UI and visual system | [Frontend Architecture](./frontend.md) | `app/layout.tsx`, `app/globals.css`, `components/SiteNav.tsx`, `components/SiteNavMenu.tsx`, `components/home/Hero.tsx` |
-| Tool catalogue and exposure calculator | [Tools](./tools.md) | `app/tools/**`, `components/tools/**`, `lib/tools.ts`, `lib/exposure/**` |
+| Tool catalogue, exposure calculator and photo hunt | [Tools](./tools.md) | `app/tools/**`, `components/tools/**`, `lib/tools.ts`, `lib/exposure/**`, `lib/hunt/**`, `hunt/**` |
 | Contact channels and request form | [Contact](./contact.md) | `app/contact/page.tsx`, `components/contact/**`, `lib/contact/**` |
 | Camera-obscura and archive experience | [About](./about.md) | `app/about/page.tsx`, `app/about/layout.tsx`, `components/about/AboutExperience.tsx`, `lib/archive_scene.js` |
 | MDX articles and publication surfaces | [Posts](./posts.md) | `content/articles/**`, `app/tutorial/**`, `lib/content.ts`, `components/mdx/**`, `components/articles/TutorialCover.tsx` |

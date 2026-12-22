@@ -160,6 +160,10 @@ The goal is to minimize unnecessary complexity.
 
 - `pnpm dev` — Next.js dev server (Turbopack) via `scripts/dev_with_article_images.mjs`, which generates and watches article image derivatives
 - `pnpm admin:dev` — run the dev server with Keystatic local editing on `127.0.0.1`
+- `pnpm hunt:dev` — build and run the local photo hunt Worker on `127.0.0.1:8787`; wait for both temporary passwords. Miniflare keeps local data in `.agent/hunt-data/` and intercepts OpenAI calls. Restart after Worker edits.
+- `pnpm dev` — in another terminal open `http://127.0.0.1:3000/tools/photo-hunt`; use separate browser profiles for officers and members. Stop both terminals with Ctrl-C.
+- `pnpm hunt:build` — create `hunt/.cloudflare/output/v1` and type-check the Worker. For a deployment dry run, from `hunt/` run `../node_modules/.bin/cf deploy --prebuilt --dry-run` (see `hunt/local-worker-build.adr.md`).
+- `pnpm test:hunt` — build, run local Worker checks and play the event in Chromium on ports 3210/8788. `HUNT_EVIDENCE=1 pnpm test:hunt` saves phone captures to `.agent/evidence/photo-hunt/`.
 - `pnpm build` — validate articles, generate their images, then run the production Next.js build with TypeScript validation
 - `pnpm lint` — run ESLint with the Next.js Core Web Vitals and TypeScript presets
 - `pnpm check` — run all offline code checks and the golden screenshots; install Chromium first with `pnpm exec playwright install chromium` and start Docker.
@@ -190,7 +194,7 @@ Next.js 16 (App Router, TypeScript, build-time prerendering where possible). `ne
 Per-page and per-module implementation details live in `docs/` — see `docs/README.md` for the ownership map. Do not duplicate them here; document current behavior in the owning document instead:
 
 - routes and shared UI → `docs/frontend.md`
-- tools and exposure calculator → `docs/tools.md`
+- tools, exposure calculator and photo hunt → `docs/tools.md`
 - contact → `docs/contact.md`
 - about experience → `docs/about.md`
 - articles and publication → `docs/posts.md`
@@ -205,7 +209,7 @@ Ownership map (boundaries only, behavior lives in code):
 
 - `docs/README.md` — documentation index and cross-project maintenance contract
 - `docs/frontend.md` — shared frontend decisions, visual system rationale, external font contract, photography and motion policy
-- `docs/tools.md` — calculator ownership split, persistence and validation policy, tool publication decisions
+- `docs/tools.md` — calculator ownership split, persistence and validation policy, tool publication decisions, photo hunt scoring and privacy
 - `docs/contact.md` — provider and captcha contracts, runbook, no-SLA policy, Tally retirement history
 - `docs/about.md` — fallback and motion-gating decisions, location privacy contract, scene lifecycle policy
 - `docs/posts.md` — content ownership, draft and trust policy, publication flow decisions
@@ -215,7 +219,7 @@ Ownership map (boundaries only, behavior lives in code):
 Update the owning document in the same change as the implementation, but only for decision-affecting changes:
 
 - Update `docs/frontend.md` only when layout ownership, visual direction, font loading, shared accessibility baseline, image conventions, or scroll-lock ownership change.
-- Update `docs/tools.md` only when catalogue contract, math ownership, persistence policy, validation philosophy, or compensation strategy change.
+- Update `docs/tools.md` only when catalogue contract, math ownership, persistence policy, validation philosophy, compensation strategy or photo hunt rules change.
 - Update `docs/contact.md` only when contact channels, provider or captcha plan, quota or retention policy, runbook paths, or Tally history change.
 - Update `docs/about.md` only when fallback policy, loading gates, motion strategy, accessibility-tree treatment, scene lifecycle, or location provider change.
 - Update `docs/posts.md` only when content ownership, draft or trust policy, publication flow, validation philosophy, media sourcing model, or licensing change.
