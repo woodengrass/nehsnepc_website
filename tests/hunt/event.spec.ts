@@ -1,0 +1,102 @@
+import { expect, test, type Page } from '@playwright/test';
+import { localHunt } from '../../scripts/local_hunt';
+
+const route = '/tools/photo-hunt';
+const car = 'public/images/generated/hero-640.webp';
+const plane = 'public/images/generated/about-satellite-03-640.webp';
+
+async function capture(page: Page, name: string) {
+  if (!process.env.HUNT_EVIDENCE) return;
+  await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
+  await page.screenshot({ path: `.agent/evidence/photo-hunt/${name}.png`, fullPage: true });
+}
+
+test('officers and members play a whole photo hunt on separate phones', async ({ browser, page, baseURL }) => {
+  const local = await localHunt(baseURL!, 8788);
+  const officer = page;
+  const phones: Page[] = [];
+  const open = async () => {
+    const phone = await browser.newPage();
+    phones.push(phone);
+    await phone.goto(route);
+    return phone;
+  };
+  const join = async (name: string) => {
+    const phone = await open();
+    await phone.getByLabel('暱稱').fill(name);
+    await phone.getByLabel('活動密碼').fill(local.password);
+    await phone.getByRole('button', { name: '加入活動' }).click();
+    await expect(phone.getByLabel('我的個人代碼')).toBeVisible();
+    return phone;
+  };
+  const upload = async (phone: Page, area: string, file: string, result: string) => {
+    const target = phone.getByRole('article', { name: new RegExp(area) });
+    await target.getByLabel('拍照或選擇照片').setInputFiles(file);
+    await target.getByRole('button', { name: '上傳比對' }).click();
+    await expect(target.getByRole('status')).toHaveText(result);
+    await capture(phone, result);
+  };
+  try {
+    await officer.goto('/tools');
+    await officer.getByRole('link', { name: '拍目標物' }).click();
+    await expect(officer.getByLabel('活動密碼')).toBeVisible();
+    await capture(officer, 'join');
+    await officer.getByRole('button', { name: '幹部登入' }).click();
+    await officer.getByLabel('幹部密碼').fill(local.admin);
+    await officer.getByRole('button', { name: '進入管理' }).click();
+    const taipei = (hours: number) => new Date(Date.now() + (8 + hours) * 3600000).toISOString().slice(0, 16);
+    await officer.getByLabel('開始時間').fill(taipei(-1));
+    await officer.getByLabel('結束時間').fill(taipei(3));
+    await officer.getByRole('button', { name: '儲存時間' }).click();
+    for (const [area, file] of [['校門周邊', car], ['操場上空', plane]]) {
+      await officer.getByLabel('搜尋範圍').fill(area);
+      await officer.getByLabel('選擇目標照片').setInputFiles(file);
+      await officer.getByRole('button', { name: '新增目標' }).click();
+      await expect(officer.getByText(area, { exact: true })).toBeVisible();
+    }
+    await capture(officer, 'setup');
+    const a = await join('阿光');
+    const b = await join('小晴');
+    const code = await a.getByLabel('我的個人代碼').innerText();
+    await expect(a.getByRole('img', { name: '目標：校門周邊' })).toHaveJSProperty('complete', true);
+    await expect.poll(() => a.getByRole('img', { name: '目標：校門周邊' }).evaluate(img => (img as HTMLImageElement).naturalWidth)).toBe(640);
+    await upload(a, '校門周邊', car, '答對了');
+    await upload(b, '操場上空', plane, '東西對了，角度再調整');
+    await upload(b, '校門周邊', plane, '不是這個');
+    await upload(a, '操場上空', plane, '等幹部確認');
+    await a.reload();
+    await expect(a.getByLabel('我的個人代碼')).toHaveText(code);
+    await capture(a, 'member');
+    const restored = await open();
+    await restored.getByRole('button', { name: '找回進度' }).click();
+    await restored.getByLabel('個人代碼').fill(code);
+    await restored.getByRole('button', { name: '恢復登入' }).click();
+    await expect(restored.getByRole('status').filter({ hasText: '等幹部確認' })).toBeVisible();
+    const leader = restored.getByRole('listitem').filter({ hasText: '阿光' });
+    await restored.getByText('排行榜', { exact: false }).first().click();
+    await expect(leader).toContainText('1 / 2');
+    await capture(restored, 'restored');
+    await officer.getByRole('button', { name: '更新進度' }).click();
+    await officer.getByText(/阿光/).first().click();
+    const review = officer.getByRole('article', { name: /等幹部確認/ });
+    await capture(officer, 'officer');
+    await review.getByLabel('判定結果').selectOption('right');
+    await review.getByRole('button', { name: '儲存判定' }).click();
+    await expect(leader).toContainText('2 / 2', { timeout: 20000 });
+    await expect(restored.getByRole('status').filter({ hasText: '答對了' })).toHaveCount(2);
+    await capture(restored, 'corrected');
+    await restored.getByText('我的紀錄', { exact: false }).last().click();
+    await expect(restored.getByRole('img', { name: '我上傳的照片' })).toBeVisible();
+    await capture(restored, 'history');
+    await officer.getByText(/小晴/).first().click();
+    officer.once('dialog', dialog => dialog.accept());
+    await officer.getByRole('button', { name: '刪除小晴' }).click();
+    await expect(officer.getByText(/小晴/)).toHaveCount(0);
+    await b.reload();
+    await expect(b.getByRole('button', { name: '加入活動' })).toBeVisible();
+    await capture(officer, 'removed');
+  } finally {
+    await Promise.all(phones.map(phone => phone.close()));
+    await local.runtime.dispose();
+  }
+});
