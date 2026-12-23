@@ -9,27 +9,33 @@ lighting and weather changes. For different objects use no for angle. For ambigu
 screenshots, copied reference images or doubtful matches use uncertain.`;
 
 function image(bytes: Uint8Array) {
-  return { type: 'input_image', detail: 'high', image_url: `data:image/webp;base64,${bytes.toBase64()}` };
+  return `{"type":"input_image","detail":"high","image_url":"data:image/webp;base64,${bytes.toBase64()}"}`;
 }
 
 async function compare(env: Env, reference: string, submission: Uint8Array): Promise<Verdict> {
   const target = await env.PHOTOS.get(reference);
   if (!target || !env.OPENAI_API_KEY) return 'review';
+  const options = JSON.stringify({
+    model: 'gpt-5.4-mini-2026-03-17', store: false, max_output_tokens: 128, instructions,
+    text: { format: {
+      type: 'json_schema', name: 'photo_match', strict: true,
+      schema: {
+        type: 'object', properties: { object: choice, angle: choice },
+        required: ['object', 'angle'], additionalProperties: false,
+      },
+    } },
+  });
+  // Base64 is already safe inside a JSON string. Serialize only the small options
+  // object so the Worker doesn't scan both large image strings again.
+  const body = new Blob([
+    options.slice(0, -1), ',"input":[{"role":"user","content":[',
+    image(new Uint8Array(await target.arrayBuffer())), ',', image(submission), ']}]}',
+  ]);
   const response = await fetch('https://api.openai.com/v1/responses', {
     method: 'POST',
     signal: AbortSignal.timeout(18000),
     headers: { Authorization: `Bearer ${env.OPENAI_API_KEY}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      model: 'gpt-5.4-mini-2026-03-17', store: false, max_output_tokens: 128, instructions,
-      input: [{ role: 'user', content: [image(new Uint8Array(await target.arrayBuffer())), image(submission)] }],
-      text: { format: {
-        type: 'json_schema', name: 'photo_match', strict: true,
-        schema: {
-          type: 'object', properties: { object: choice, angle: choice },
-          required: ['object', 'angle'], additionalProperties: false,
-        },
-      } },
-    }),
+    body,
   });
   if (!response.ok) return 'review';
   const result = await response.json<{
@@ -44,6 +50,7 @@ async function compare(env: Env, reference: string, submission: Uint8Array): Pro
 
 export async function judge(env: Env, seq: number, reference: string, submission: Uint8Array) {
   const verdict = await compare(env, reference, submission).catch(() => 'review');
-  await env.DB.prepare("UPDATE attempts SET verdict=?,source='judge' WHERE seq=? AND source='judging'")
+  const saved = await env.DB.prepare("UPDATE attempts SET verdict=?,source='judge' WHERE seq=? AND source='judging'")
     .bind(verdict, seq).run();
+  return saved.meta.changes > 0;
 }
