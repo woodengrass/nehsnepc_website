@@ -1,0 +1,215 @@
+.hunt {
+  max-width: 80rem;
+  min-height: 100svh;
+  margin: auto;
+  padding: calc(var(--header-height) + .5rem) var(--page-pad) 6rem;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+
+.hunt header {
+  border-block: 1px solid var(--color-line);
+  padding-block: .7rem;
+  margin-bottom: 1.5rem;
+}
+
+.hunt header a {
+  color: var(--color-muted);
+  font-size: .75rem;
+  letter-spacing: .12em;
+}
+
+.hunt h1 {
+  margin: clamp(1.7rem, 5vw, 4rem) 0 1rem;
+  font-size: clamp(2.5rem, 11vw, 6.5rem);
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: -.06em;
+}
+
+.hunt h2 {
+  font-size: clamp(1.35rem, 3vw, 1.85rem);
+  font-weight: 600;
+  margin-bottom: .9rem;
+}
+
+.hunt h2 span {
+  color: var(--color-blue);
+  margin-right: 1rem;
+}
+
+.row, .tabs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .35rem 1rem;
+}
+
+.hunt header button, .remove {
+  min-height: 44px;
+  text-decoration: underline;
+  text-underline-offset: .3em;
+}
+
+.note {
+  color: var(--color-muted);
+  font-size: .9rem;
+}
+
+.login, .officer, .targets {
+  display: grid;
+  gap: 2rem 5%;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.login p {
+  margin-top: .8rem;
+  line-height: 1.9;
+}
+
+.tabs {
+  border-bottom: 1px solid var(--color-line);
+  gap: .5rem;
+}
+
+.tabs button {
+  min-height: 48px;
+  border-bottom: 3px solid transparent;
+}
+
+.tabs [aria-pressed="true"] {
+  color: var(--color-blue);
+  border-color: currentColor;
+}
+
+.hunt fieldset {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: minmax(0, 1fr);
+  margin: 1rem 0;
+  min-width: 0;
+}
+
+.hunt input, .hunt select, .action {
+  display: block;
+  background: var(--color-surface);
+  width: 100%;
+  min-width: 0;
+  min-height: 48px;
+  padding: .6rem .75rem;
+  font-size: 1rem;
+  border-radius: 0;
+}
+
+.hunt input, .hunt select {
+  margin-top: .25rem;
+  border: 1px solid var(--color-muted);
+}
+
+.hunt input::file-selector-button {
+  margin-right: .6rem;
+  font-weight: 600;
+  color: var(--color-blue);
+}
+
+.action {
+  background: var(--color-blue);
+  color: var(--color-paper);
+  letter-spacing: .08em;
+}
+
+.action:disabled {
+  opacity: .65;
+  cursor: wait;
+}
+
+.hunt [role="alert"], .remove, .officer strong {
+  color: var(--color-red);
+}
+
+.identity {
+  color: var(--color-paper);
+  background: #102b4e;
+  padding: clamp(1rem, 3vw, 2rem);
+  margin-bottom: 1rem;
+}
+
+.identity code {
+  display: block;
+  font-size: clamp(1.4rem, 6.7vw, 2rem);
+  letter-spacing: .05em;
+  margin: .35rem 0;
+}
+
+.identity p {
+  font-size: .9rem;
+}
+
+.hunt details, .targets article, .review {
+  border-top: 1px solid var(--color-line);
+}
+
+.hunt summary {
+  cursor: pointer;
+  padding: .85rem 0;
+  font-weight: 600;
+}
+
+.hunt summary::marker {
+  color: var(--color-blue);
+}
+
+.rank, .hunt figure {
+  margin-bottom: 1.25rem;
+}
+
+.rank li {
+  padding-block: .45rem;
+  border-bottom: 1px solid var(--color-line-soft);
+}
+
+.targets article, .review {
+  padding-top: 1.1rem;
+}
+
+.hunt img {
+  width: 100%;
+  max-height: 65svh;
+  object-fit: contain;
+}
+
+.hunt figcaption, .rank p {
+  padding: .5rem 0;
+}
+
+.hunt [role="status"], .review h3 {
+  font-size: 1.15rem;
+  font-weight: 600;
+  color: var(--color-blue);
+  margin-top: .7rem;
+}
+
+.compare {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: center;
+  gap: .5rem;
+  margin-top: 1rem;
+}
+
+.compare figure {
+  margin: 0;
+}
+
+@media (min-width: 768px) {
+  .login, .officer {
+    grid-template-columns: minmax(0, 4fr) minmax(0, 6fr);
+    margin-top: 3rem;
+  }
+
+  .targets {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

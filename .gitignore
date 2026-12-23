@@ -15,6 +15,9 @@ public/images/generated/articles.manifest.json
 *.tsbuildinfo
 # Local agent/tool working directories.
 .agent/
+.cloudflare/
+.dev.vars*
+.wrangler/
 .omo/
 .playwright-mcp/
 # Playwright failure artifacts.

@@ -150,6 +150,9 @@ export default defineConfig([
     },
   },
   globalIgnores([
+    '.agent/**',
+    'hunt/.cloudflare/**',
+    'hunt/dist/**',
     '.next/**',
     'out/**',
     'build/**',
