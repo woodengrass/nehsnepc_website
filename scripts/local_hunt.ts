@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { randomInt, randomUUID } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
 import { isDeepStrictEqual } from 'node:util';
 import { Miniflare, Response, convertV4MiniflareOptions } from 'miniflare';
@@ -64,7 +64,8 @@ export function simulateJudge(key: string) {
 // alternate AI endpoint exists in the deployable module.
 export async function localHunt(site: string, port = 0, persist = false, wrap?: (entry: string) => string) {
   const admin = randomUUID().slice(0, 18);
-  const password = randomUUID().slice(0, 13);
+  const alphabet = 'acdefhkmnprtuvwxy34679';
+  const password = Array.from({ length: 6 }, () => alphabet[randomInt(alphabet.length)]).join('');
   // Use the standalone Vite build. See hunt/local-worker-build.adr.md.
   const bundle = 'hunt/.cloudflare/output/v1/workers/default';
   const config = JSON.parse(await readFile(`${bundle}/worker.config.json`, 'utf8'));

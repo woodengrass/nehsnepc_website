@@ -124,6 +124,50 @@ test('opening, membership, private originals, unique names, retries and a failed
   assert.equal(calls(), 4);
 });
 
+test('joining accepts a six-character secret while five characters and a short officer secret are refused', async t => {
+  const { phone } = await event(t, undefined, entry => `
+    import worker from ${JSON.stringify(entry)};
+    export default {
+      fetch(req, env, ctx) {
+        return worker.fetch(req, {
+          ...env,
+          EVENT_PASSWORD: req.headers.get('x-test-event-secret') ?? env.EVENT_PASSWORD,
+          ADMIN_PASSWORD: req.headers.get('x-test-admin-secret') ?? env.ADMIN_PASSWORD,
+        }, ctx);
+      },
+    };
+  `);
+  const member = phone();
+  const good = await member.request('/join', { nickname: 'Six', password: 'f6m3x9' }, { 'x-test-event-secret': 'f6m3x9' });
+  const short = await member.request('/join', { nickname: 'Five', password: 'f6m3x' }, { 'x-test-event-secret': 'f6m3x' });
+  const shortAdmin = 'f6m3x9c7k4d';
+  const validAdmin = `${shortAdmin}v`;
+  const rejected = await member.request('/admin', { password: shortAdmin }, { 'x-test-admin-secret': shortAdmin });
+  const officer = await member.request('/admin', { password: validAdmin }, { 'x-test-admin-secret': validAdmin });
+  assert.deepEqual([good.status, short.status, rejected.status, officer.status], [200, 401, 401, 200]);
+});
+
+test('join, restore and officer login limits share an IPv6 /64 and keep other networks separate', async t => {
+  const { phone, runtime } = await event(t);
+  const viewer = phone();
+  const db = await runtime.getD1Database('DB');
+  for (const [lane, limit] of [['join', 120], ['restore', 120], ['admin', 10]] as const) {
+    const ipv6 = (ip: string) => viewer.request(`/${lane}`, { code: 'wrong', password: 'wrong' }, { 'CF-Connecting-IP': ip });
+    const first = await ipv6('2001:0DB8:0005:0000:abcd:0:0:1');
+    assert.equal(first.status, 401);
+    await db.prepare('UPDATE logins SET tries=?, minute=? WHERE bucket LIKE ?')
+      .bind(limit, Math.floor(Date.now() / 60_000), `/${lane}:%`).run();
+    const same = await ipv6('2001:db8:5::2');
+    const different = await ipv6('2001:db8:5:1::3');
+    assert.deepEqual([same.status, different.status], [429, 401], lane);
+  }
+  const ipv4 = (ip: string) => viewer.request('/join', { password: 'wrong' }, { 'CF-Connecting-IP': ip });
+  assert.equal((await ipv4('192.0.2.8')).status, 401);
+  await db.prepare("UPDATE logins SET tries=120, minute=? WHERE bucket='/join:192.0.2.8'")
+    .bind(Math.floor(Date.now() / 60_000)).run();
+  assert.deepEqual([(await ipv4('192.0.2.8')).status, (await ipv4('192.0.2.9')).status], [429, 401]);
+});
+
 test('30 simultaneous uploads record the expected verdicts in each of five rounds', async t => {
   const { join, officer, addTarget, calls } = await event(t);
   const members = await Promise.all(Array.from({ length: 30 }, (_, i) => join(`M${i}`)));

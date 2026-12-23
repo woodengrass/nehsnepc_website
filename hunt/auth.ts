@@ -44,10 +44,24 @@ export async function viewer(req: Request, env: Env): Promise<Viewer> {
 
 const invalid = () => new Problem(401, '密碼或個人代碼不正確。');
 
-async function checkPassword(input: unknown, secret: string) {
-  if (typeof input !== 'string' || !secret || secret.length < 12) throw invalid();
+async function checkPassword(input: unknown, secret: string, minimum: number) {
+  if (typeof input !== 'string' || !secret || secret.length < minimum) throw invalid();
   const digest = (text: string) => crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
   if (!crypto.subtle.timingSafeEqual(await digest(input), await digest(secret))) throw invalid();
+}
+
+function loginSource(address: string | null) {
+  if (!address?.includes(':')) return address;
+  // Parse both compressed and expanded addresses before taking the network.
+  const host = URL.parse(`http://[${address}]/`)?.hostname;
+  if (!host) return address;
+  const [head, tail] = host.slice(1, -1).split('::');
+  const words = head ? head.split(':') : [];
+  if (tail !== undefined) {
+    const suffix = tail ? tail.split(':') : [];
+    words.push(...Array<string>(8 - words.length - suffix.length).fill('0'), ...suffix);
+  }
+  return `${words.slice(0, 4).join(':')}::/64`;
 }
 
 function newCode() {
@@ -63,7 +77,7 @@ export async function login(req: Request, env: Env, path: string, canJoin: boole
   const data = await fields(req);
   // Separate lanes for officers, joining and recovery. Allow a whole class on one NAT.
   const minute = Math.floor(Date.now() / 60000);
-  const bucket = `${path}:${req.headers.get('CF-Connecting-IP')}`;
+  const bucket = `${path}:${loginSource(req.headers.get('CF-Connecting-IP'))}`;
   const tries = await env.DB.prepare(`INSERT INTO logins VALUES (?,?,1)
     ON CONFLICT(bucket) DO UPDATE SET minute=excluded.minute,
     tries=CASE WHEN minute=excluded.minute THEN tries+1 ELSE 1 END RETURNING tries`)
@@ -74,7 +88,7 @@ export async function login(req: Request, env: Env, path: string, canJoin: boole
   const seconds = path === '/admin' ? 43200 : 31 * 86400;
   const expires = Date.now() + seconds * 1000;
   if (path === '/admin') {
-    await checkPassword(data.password, env.ADMIN_PASSWORD);
+    await checkPassword(data.password, env.ADMIN_PASSWORD, 12);
     if (env.ADMIN_PASSWORD === env.EVENT_PASSWORD) throw invalid();
     await env.DB.prepare('INSERT INTO sessions VALUES (?,NULL,?)').bind(token, expires).run();
   } else if (path === '/restore') {
@@ -83,7 +97,7 @@ export async function login(req: Request, env: Env, path: string, canJoin: boole
       .bind(token, expires, code).run();
     if (!saved.meta.changes) throw invalid();
   } else {
-    await checkPassword(data.password, env.EVENT_PASSWORD);
+    await checkPassword(data.password, env.EVENT_PASSWORD, 6);
     if (!canJoin) throw new Problem(403, '現在無法加入活動。');
     const name = typeof data.nickname === 'string' ? data.nickname.normalize('NFKC').trim() : '';
     if (!name || name.length > 20 || /[\p{Cc}\p{Cf}]/u.test(name)) throw new Problem(400, '請輸入 1 至 20 字的暱稱。');
