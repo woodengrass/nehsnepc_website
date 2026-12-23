@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { api, HuntRequestError, preparePhoto, progress, request } from '@/lib/hunt/client';
-import { verdicts, type Attempt, type Hunt, type HuntUpdate, type Target, type TargetConfirmation } from '@/lib/hunt/contract';
+import { verdicts, type Attempt, type Hunt, type Target, type TargetConfirmation } from '@/lib/hunt/contract';
 import styles from './hunt.module.css';
 
 type Refresh = () => Promise<void>;
@@ -12,17 +12,6 @@ const number = (n: number) => String(n).padStart(2, '0');
 const date = (ms: number) => new Date(ms + 8 * 3600000).toISOString().slice(0, 16);
 const time = (ms: number) => date(ms).slice(5).replace('T', ' ');
 const result = (a: Attempt) => a.source === 'judging' ? '比對中…' : verdicts[a.verdict];
-
-function mergeProgress(previous: Hunt, update?: HuntUpdate): Hunt {
-  const attempts = new Map(previous.attempts.map(attempt => [attempt.seq, attempt]));
-  for (const attempt of update?.attempts ?? []) attempts.set(attempt.seq, attempt);
-  const cutoff = Date.now() - 25000;
-  return {
-    ...previous, ...update,
-    attempts: [...attempts.values()].sort((a, b) => b.seq - a.seq).map(attempt =>
-      attempt.source === 'judging' && attempt.sent < cutoff ? { ...attempt, source: 'judge' } : attempt),
-  };
-}
 
 function HuntForm({ children, label, submit, refresh, clear = false }: {
   children: ReactNode;
@@ -294,17 +283,13 @@ export default function PhotoHunt() {
   const [hunt, setHunt] = useState<Hunt>();
   const [error, setError] = useState('');
   const generation = useRef(0);
-  const snapshot = useRef<Hunt>(undefined);
   const loading = useRef(false);
-  const refresh = useCallback(async (incremental = false) => {
+  const refresh = useCallback(async () => {
     const current = ++generation.current;
     loading.current = true;
-    const previous = incremental ? snapshot.current : undefined;
     try {
-      const update = await progress(previous);
+      const data = await progress();
       if (current === generation.current) {
-        const data = update && 'role' in update ? update : previous && mergeProgress(previous, update);
-        snapshot.current = data;
         setHunt(data);
         setError('');
       }
@@ -315,7 +300,7 @@ export default function PhotoHunt() {
     }
   }, []);
   useEffect(() => {
-    const update = () => { if (!document.hidden && !loading.current) void refresh(true); };
+    const update = () => { if (!document.hidden && !loading.current) void refresh(); };
     update();
     const timer = setInterval(update, 28000);
     document.addEventListener('visibilitychange', update);
@@ -339,7 +324,6 @@ export default function PhotoHunt() {
             {hunt && hunt.role !== 'guest' && <button onClick={async () => {
               try {
                 await request('/logout');
-                snapshot.current = undefined;
                 setHunt(previous => previous && {
                   role: 'guest', event: previous.event, phase: previous.phase, targets: [], attempts: [], ranking: [],
                 });
@@ -355,8 +339,8 @@ export default function PhotoHunt() {
       {error && <p role="alert">{error}</p>}
       {!hunt && !error && <p>正在讀取活動…</p>}
       {hunt?.role === 'guest' && <Login refresh={refresh} />}
-      {hunt?.role === 'officer' && <Officer hunt={hunt} refresh={() => refresh(true)} />}
-      {hunt?.role === 'member' && <Member hunt={hunt} refresh={() => refresh(true)} />}
+      {hunt?.role === 'officer' && <Officer hunt={hunt} refresh={refresh} />}
+      {hunt?.role === 'member' && <Member hunt={hunt} refresh={refresh} />}
     </main>
   );
 }

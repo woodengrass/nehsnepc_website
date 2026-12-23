@@ -1,4 +1,4 @@
-import type { Hunt, HuntUpdate, TargetConfirmation } from './contract';
+import type { Hunt, TargetConfirmation } from './contract';
 
 export const api = process.env.NODE_ENV === 'development'
   ? process.env.NEXT_PUBLIC_HUNT_API || 'http://127.0.0.1:8787'
@@ -13,11 +13,8 @@ export async function request(path: string, data?: object): Promise<void> {
   });
 }
 
-export function progress(previous?: Hunt): Promise<Hunt | HuntUpdate | undefined> {
-  const query = previous?.revision === undefined ? '' : '?' + new URLSearchParams({
-    since: String(previous.revision), view: previous.self?.id ?? previous.role, phase: previous.phase,
-  });
-  return send('/state' + query, { method: 'GET' });
+export function progress(): Promise<Hunt> {
+  return send('/state', { method: 'GET' });
 }
 
 export class HuntRequestError extends Error {
@@ -31,7 +28,6 @@ async function send(path: string, init: RequestInit) {
   const timer = setTimeout(() => controller.abort(), 45000);
   try {
     const response = await fetch(api + path, { ...init, credentials: 'include', signal: controller.signal });
-    if (response.status === 204) return;
     const result = await response.json();
     if (!response.ok) {
       const confirmation = response.status === 409 && Number.isSafeInteger(result.count) && Number.isSafeInteger(result.last)

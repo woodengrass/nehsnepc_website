@@ -309,7 +309,7 @@ export default {
 `;
 }
 
-test('routine progress and an event day meet the Free plan D1 budgets at 1,000 attempts', async t => {
+test('measure the Paid event budget and keep member history reads bounded at 1,000 attempts', async t => {
   const { runtime, officer, join, phone, password, addTarget, end } = await event(t, undefined, meterStorage);
   const members = await Promise.all(Array.from({ length: 30 }, (_, i) => join(`Budget ${i}`)));
   const member = members[0];
@@ -334,24 +334,16 @@ test('routine progress and an event day meet the Free plan D1 budgets at 1,000 a
     assert.equal(response.status, status, `${path}: ${response.status}`);
     return { response, metrics };
   };
-  const sync = (state: Hunt) => '/state?' + new URLSearchParams({
-    since: String(state.revision), view: state.self?.id ?? state.role, phase: state.phase,
-  });
   const initialMember = await member.state();
   const initialOfficer = await officer.state();
   assert.equal(initialOfficer.attempts.length, 1000);
-  const idle = await metered(member, sync(initialMember), 204);
-  const idleOfficer = await metered(officer, sync(initialOfficer), 204);
   const ownSeq = initialMember.attempts[0].seq;
   const override = await metered(officer, `/attempts/${ownSeq}`, 200, { verdict: 'wrong' });
-  const delta = await metered(member, sync(initialMember), 200);
-  const deltaOfficer = await metered(officer, sync(initialOfficer), 200);
-  assert.deepEqual((await delta.response.json()).attempts.map((a: { seq: number }) => a.seq), [ownSeq]);
-  assert.deepEqual((await deltaOfficer.response.json()).attempts.map((a: { seq: number }) => a.seq), [ownSeq]);
-  const other = await metered(members[1], sync({ ...initialMember, self: (await members[1].state()).self }), 200);
-  assert.deepEqual((await other.response.json()).attempts, []);
   const memberFull = await metered(member, '/state', 200);
   const officerFull = await metered(officer, '/state', 200);
+  const current = await memberFull.response.json() as Hunt;
+  assert.equal(current.attempts.find(attempt => attempt.seq === ownSeq)?.verdict, 'wrong');
+  assert.ok(current.attempts.every(attempt => attempt.member === initialMember.self?.id));
   const image = await metered(member, `/attempts/${ownSeq}`, 200);
   const cron = await metered(officer, '/test-scheduled', 204);
   const noisy = await sharp(randomBytes(1280 * 1280 * 3), {
@@ -365,51 +357,46 @@ test('routine progress and an event day meet the Free plan D1 budgets at 1,000 a
   const remove = await metered(officer, `/remove-target/${targets[19]}`, 200, await targetDeletion.response.json());
 
   const metrics = {
-    idle: idle.metrics, idleOfficer: idleOfficer.metrics, delta: delta.metrics, deltaOfficer: deltaOfficer.metrics,
-    other: other.metrics, memberFull: memberFull.metrics, officerFull: officerFull.metrics,
+    memberFull: memberFull.metrics, officerFull: officerFull.metrics,
     override: override.metrics, image: image.metrics, cron: cron.metrics, submit: submit.metrics,
     create: create.metrics, login: login.metrics, deletePrompt: targetDeletion.metrics, remove: remove.metrics,
   };
   t.diagnostic(`D1/R2 operation metadata and local Worker wall ms: ${JSON.stringify(metrics)}`);
-  assert.ok(idle.metrics.read <= 5 && idleOfficer.metrics.read <= 5, 'idle refresh must not scan attempts');
-  assert.ok(delta.metrics.read <= 45 && deltaOfficer.metrics.read <= 45, 'one changed answer must not scan attempts');
-  assert.equal(idle.metrics.written + idleOfficer.metrics.written + delta.metrics.written + deltaOfficer.metrics.written, 0);
+  assert.ok(memberFull.metrics.read + 500 < officerFull.metrics.read, 'member history must not scan all attempts');
+  assert.equal(memberFull.metrics.written + officerFull.metrics.written, 0);
 
   const perScreen = Math.ceil(8 * 3600 / 28);
   const refreshes = 32 * perScreen;
-  const changed = Math.max(delta.metrics.read, deltaOfficer.metrics.read, other.metrics.read);
   const uploads = 1000;
   const runs = 288; // Every five minutes for the full UTC day.
-  const shapeChanges = 20 + 20 + 1; // Every target added/deleted separately and the event opening.
   const photoReads = 2 * (32 * 20 + 3 * uploads); // Each permitted viewer loads each photo twice.
   const requests = refreshes + 2 * (uploads * 2 + 20 * 3 + 32) + 2 * uploads + 40 + photoReads + runs + 32;
-  const reads = (refreshes + uploads * 2) * changed + 32 * uploads * 2 * 2 + runs * cron.metrics.read +
+  const reads = ((perScreen + 1) * 30 + uploads) * memberFull.metrics.read +
+    ((perScreen + 1) * 2 + uploads + 40) * officerFull.metrics.read + runs * cron.metrics.read +
     photoReads * image.metrics.read + uploads * (submit.metrics.read + override.metrics.read) +
-    shapeChanges * (30 * memberFull.metrics.read + 2 * officerFull.metrics.read) +
-    30 * memberFull.metrics.read + 2 * officerFull.metrics.read +
     20 * (create.metrics.read + targetDeletion.metrics.read + remove.metrics.read) + 32 * login.metrics.read;
   const writes = uploads * (submit.metrics.written + override.metrics.written) + runs * cron.metrics.written +
     20 * (create.metrics.written + remove.metrics.written) + 32 * login.metrics.written;
   t.diagnostic(`projected day: ${reads} D1 rows read, ${writes} rows written, ${requests} Worker requests`);
-  assert.ok(reads > refreshes && reads <= 2_500_000, `D1 reads: ${reads}`);
-  assert.ok(writes > uploads && writes <= 50_000, `D1 writes: ${writes}`);
-  assert.ok(requests <= 50_000, `Worker requests: ${requests}`);
+  assert.ok(reads > refreshes && reads <= 25_000_000_000, `D1 reads: ${reads}`);
+  assert.ok(writes > uploads && writes <= 50_000_000, `D1 writes: ${writes}`);
+  assert.ok(requests <= 10_000_000, `Worker requests: ${requests}`);
 
   const r2ClassA = uploads + 20 + runs * (cron.metrics.list + 1);
   const r2ClassB = photoReads + uploads * submit.metrics.get;
   const maxSubrequests = Math.max(submit.metrics.d1 + submit.metrics.get + submit.metrics.put + submit.metrics.images + 1,
     cron.metrics.d1 + cron.metrics.list + 4);
   t.diagnostic(`projected R2: ${r2ClassA} Class A, ${r2ClassB} Class B; ${maxSubrequests} subrequests with sweep margin`);
-  assert.ok(maxSubrequests <= 25);
-  assert.ok(r2ClassA <= 500_000 && r2ClassB <= 5_000_000);
+  assert.ok(maxSubrequests <= 10_000);
+  assert.ok(r2ClassA <= 1_000_000 && r2ClassB <= 10_000_000);
 
-  // The clock alone must open the event, without a new state revision.
+  // The clock alone must open the event without another write.
   const start = Date.now() + 1000;
   await officer.post('/event', { start, end });
   const waiting = await member.state();
   assert.equal(waiting.phase, 'waiting');
   while (Date.now() < start) await new Promise(resolve => setTimeout(resolve, start - Date.now()));
-  const opening = await metered(member, sync(waiting), 200);
+  const opening = await metered(member, '/state', 200);
   assert.equal((await opening.response.json()).phase, 'open');
 });
 

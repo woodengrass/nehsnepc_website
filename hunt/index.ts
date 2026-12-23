@@ -1,4 +1,4 @@
-import { verdicts, type Hunt, type HuntUpdate, type Target, type Attempt, type TargetConfirmation } from '../lib/hunt/contract';
+import { verdicts, type Hunt, type Target, type Attempt, type TargetConfirmation } from '../lib/hunt/contract';
 import { fields, login, Problem, viewer, type Viewer } from './auth';
 import { judge } from './judge';
 import { photo, photoCanPublish, purge, serve, stagePhoto, sweepUnreferencedPhotos } from './photos';
@@ -18,37 +18,16 @@ function phase(event: Hunt['event'], now: number): Hunt['phase'] {
   return now < event.end + retention ? 'closed' : 'expired';
 }
 
-async function state(env: Env, user: Viewer, params: URLSearchParams) {
-  const row = (await env.DB.prepare(`SELECT start,end,revision,reset
-    FROM hunt_progress LEFT JOIN event ON event.id=hunt_progress.id`).first<{
-    start: number | null; end: number; revision: number; reset: number;
-  }>())!;
-  const event = row.start === null ? null : { start: row.start, end: row.end };
-  const status = phase(event, Date.now());
+async function state(env: Env, user: Viewer, event: Hunt['event'], status: Hunt['phase']) {
   const result: Hunt = { ...user, event, phase: status, targets: [], attempts: [], ranking: [] };
   if (user.role === 'guest' || (user.self && status === 'waiting')) return Response.json(result);
-  result.revision = row.revision;
-  const since = Number(params.get('since'));
-  const incremental = params.has('since') && Number.isSafeInteger(since) && since >= row.reset && since <= row.revision &&
-    params.get('view') === (user.self?.id ?? user.role) && params.get('phase') === status;
-  if (incremental && since === row.revision) return new Response(null, { status: 204 });
   const columns = `a.seq,a.member,a.target,a.sent,a.verdict,
     CASE WHEN a.source='judging' AND a.sent<? THEN 'judge' ELSE a.source END AS source`;
   const cutoff = Date.now() - 25000;
   const rankingStatement = env.DB.prepare(user.self
     ? 'SELECT id,nickname,solved FROM ranking ORDER BY solved DESC,finished,nickname'
-    : `SELECT id,nickname,solved,substr(code,-4) AS suffix FROM members ORDER BY solved DESC,finished,nickname`);
-  if (incremental) {
-    const query = `SELECT ${columns} FROM attempt_changes c INDEXED BY changes_by_revision
-      CROSS JOIN attempts a ON a.seq=c.seq WHERE c.revision>? AND c.revision<=?`;
-    const changed = user.self
-      ? env.DB.prepare(`${query} AND a.member=? ORDER BY a.seq DESC`).bind(cutoff, since, row.revision, user.self.id)
-      : env.DB.prepare(`${query} ORDER BY a.seq DESC`).bind(cutoff, since, row.revision);
-    const [attempts, ranking] = await env.DB.batch([changed, rankingStatement]);
-    return Response.json({
-      revision: row.revision, attempts: attempts.results as Attempt[], ranking: ranking.results as Hunt['ranking'],
-    } satisfies HuntUpdate);
-  }
+    : `SELECT r.id,r.nickname,solved,substr(m.code,-4) AS suffix FROM ranking r JOIN members m ON m.id=r.id
+         ORDER BY solved DESC,finished,r.nickname`);
   const attemptsQuery = `SELECT ${columns} FROM attempts a`;
   const [targets, attempts, ranking] = await env.DB.batch([
     env.DB.prepare('SELECT id,area FROM targets ORDER BY rowid'),
@@ -131,13 +110,13 @@ async function route(req: Request, env: Env, ctx: ExecutionContext) {
   const post = req.method === 'POST';
   if (req.method === 'OPTIONS') return new Response(null, { status: 204 });
   if (!post && req.method !== 'GET') throw missing();
-  if (!post && path === '/state') return state(env, await viewer(req, env), url.searchParams);
   const event = await schedule(env);
   const status = phase(event, Date.now());
   if (post && ['/join', '/restore', '/admin', '/logout'].includes(path)) {
     return login(req, env, path, !!event && (status === 'waiting' || status === 'open'));
   }
   const user = await viewer(req, env);
+  if (!post && path === '/state') return state(env, user, event, status);
   if (user.role === 'guest') throw new Problem(401, '請先登入。');
 
   const target = path.match(/^\/targets\/([\da-f-]{36})$/);

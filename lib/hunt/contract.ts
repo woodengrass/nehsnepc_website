@@ -22,8 +22,6 @@ export type Hunt = {
   targets: Target[];
   attempts: Attempt[];
   ranking: { id: string; nickname: string; solved: number; suffix?: string }[];
-  revision?: number;
 };
 
-export type HuntUpdate = Pick<Hunt, 'attempts' | 'ranking'> & { revision: number };
 export type TargetConfirmation = { count: number; last: number };

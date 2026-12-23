@@ -24,7 +24,7 @@ Attempts are unlimited, three seconds apart per target. Each successful target c
 
 Officers can delete targets before or during play. An unanswered target is removed directly. For an answered target, confirm the count of answer records to be removed; if answers changed since that count, the officer must confirm again. Deletion removes the target and answers from the rankings immediately, and the photo sweep removes the underlying files. If a target is removed while a member is submitting, tell them to choose another target.
 
-Visible screens check progress every 28 seconds. Uploads and officer changes refresh the acting screen immediately; an idle poll skips photo and answer history. Progress checks still authenticate every viewer. See the [Free-plan workload and rehearsal](./technical-stack.md#free-plan-workload).
+Visible screens check progress every 28 seconds. Uploads and officer changes refresh the acting screen immediately. Progress checks authenticate every viewer and fetch only that member’s answer history or the officer’s full view. See the [Paid-plan workload and rehearsal](./technical-stack.md#paid-plan-workload).
 
 Only nicknames and scores are shared on the board. Students should avoid faces, name tags and private material. Browser resizing reduces mobile traffic; the Worker independently transcodes and retains only image pixels. Only the owner and officers can fetch a submitted photo. Deleting a participant revokes their sessions and removes submissions. At event end plus 30 days member images become inaccessible, with physical R2 deletion on the next five-minute sweep. Target photos and score records remain. See [operations and provider retention](./technical-stack.md#photo-hunt).
 
