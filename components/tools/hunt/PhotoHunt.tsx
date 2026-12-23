@@ -2,8 +2,8 @@
 
 import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { api, preparePhoto, progress, request } from '@/lib/hunt/client';
-import { verdicts, type Attempt, type Hunt, type Target } from '@/lib/hunt/contract';
+import { api, HuntRequestError, preparePhoto, progress, request } from '@/lib/hunt/client';
+import { verdicts, type Attempt, type Hunt, type HuntUpdate, type Target, type TargetConfirmation } from '@/lib/hunt/contract';
 import styles from './hunt.module.css';
 
 type Refresh = () => Promise<void>;
@@ -12,6 +12,17 @@ const number = (n: number) => String(n).padStart(2, '0');
 const date = (ms: number) => new Date(ms + 8 * 3600000).toISOString().slice(0, 16);
 const time = (ms: number) => date(ms).slice(5).replace('T', ' ');
 const result = (a: Attempt) => a.source === 'judging' ? '比對中…' : verdicts[a.verdict];
+
+function mergeProgress(previous: Hunt, update?: HuntUpdate): Hunt {
+  const attempts = new Map(previous.attempts.map(attempt => [attempt.seq, attempt]));
+  for (const attempt of update?.attempts ?? []) attempts.set(attempt.seq, attempt);
+  const cutoff = Date.now() - 25000;
+  return {
+    ...previous, ...update,
+    attempts: [...attempts.values()].sort((a, b) => b.seq - a.seq).map(attempt =>
+      attempt.source === 'judging' && attempt.sent < cutoff ? { ...attempt, source: 'judge' } : attempt),
+  };
+}
 
 function HuntForm({ children, label, submit, refresh, clear = false }: {
   children: ReactNode;
@@ -87,7 +98,9 @@ function Photo({ path, alt }: { path: string; alt: string }) {
     onError={() => setFailed(true)} loading="lazy" decoding="async" />;
 }
 
-function Upload({ target, refresh }: { target?: Target; refresh: Refresh }) {
+function Upload({ target, refresh, onTargetRemoved }: {
+  target?: Target; refresh: Refresh; onTargetRemoved?: (message: string) => void;
+}) {
   const id = useRef('');
   async function upload(data: FormData) {
     const file = data.get('photo');
@@ -96,7 +109,12 @@ function Upload({ target, refresh }: { target?: Target; refresh: Refresh }) {
     id.current ||= crypto.randomUUID();
     const path = target ? `/attempts/${target.id}/${id.current}`
       : `/targets/${id.current}?area=${encodeURIComponent(String(data.get('area')))}`;
-    await request(path, photo);
+    try {
+      await request(path, photo);
+    } catch (error) {
+      if (!(error instanceof HuntRequestError) || error.status !== 410 || !onTargetRemoved) throw error;
+      onTargetRemoved(error.message);
+    }
     id.current = '';
   }
   return (
@@ -111,6 +129,7 @@ function Upload({ target, refresh }: { target?: Target; refresh: Refresh }) {
 
 function Member({ hunt, refresh }: { hunt: Hunt; refresh: Refresh }) {
   const self = hunt.self!;
+  const [message, setMessage] = useState('');
   const solved = hunt.ranking.find(row => row.id === self.id)?.solved ?? 0;
   return (
     <>
@@ -122,6 +141,7 @@ function Member({ hunt, refresh }: { hunt: Hunt; refresh: Refresh }) {
         <code aria-label="我的個人代碼">{self.code.match(/.{4}/g)?.join('-')}</code>
         <p>請截圖保存個人代碼，換手機或領獎時出示。勿分享給他人。</p>
       </div>
+      {message && <p role="alert">{message}</p>}
       {hunt.phase === 'waiting' ? <p>活動開始後，這裡會自動顯示目標。</p> : <>
         <details className={styles.rank}>
           <summary>排行榜 · {hunt.ranking.length} 人</summary>
@@ -143,7 +163,7 @@ function Member({ hunt, refresh }: { hunt: Hunt; refresh: Refresh }) {
                 <p role="status">{latest ? result(latest) : '尚未作答'}</p>
                 {latest && latest.verdict !== 'right' && attempts.some(a => a.verdict === 'right') &&
                   <p>已有答對的照片，這題仍計分。</p>}
-                {hunt.phase === 'open' && <Upload target={target} refresh={refresh} />}
+                {hunt.phase === 'open' && <Upload target={target} refresh={refresh} onTargetRemoved={setMessage} />}
                 {latest && <details>
                   <summary>我的紀錄 · {attempts.length} 次</summary>
                   {attempts.map(a => <figure key={a.seq}>
@@ -189,6 +209,7 @@ function Review({ attempt, target, expired, refresh }: {
 function Officer({ hunt, refresh }: { hunt: Hunt; refresh: Refresh }) {
   const { event, ranking, targets, attempts } = hunt;
   const expired = hunt.phase === 'expired';
+  const canRemoveTarget = hunt.phase === 'waiting' || hunt.phase === 'open';
   const [error, setError] = useState('');
   async function remove(id: string, name: string) {
     if (!confirm(`確定刪除「${name}」及所有照片與進度？無法復原。`)) return;
@@ -198,6 +219,27 @@ function Officer({ hunt, refresh }: { hunt: Hunt; refresh: Refresh }) {
       await refresh();
     } catch (e) {
       setError((e as Error).message);
+    }
+  }
+  async function deleteTarget(target: Target) {
+    setError('');
+    const answers = attempts.filter(attempt => attempt.target === target.id);
+    let confirmation: TargetConfirmation = { count: answers.length, last: answers[0]?.seq ?? 0 };
+    for (;;) {
+      if (confirmation.count &&
+          !confirm(`確定刪除「${target.area}」？將一併刪除 ${confirmation.count} 筆作答紀錄與照片，無法復原。`)) return;
+      try {
+        await request(`/remove-target/${target.id}`, confirmation);
+        await refresh();
+        return;
+      } catch (e) {
+        if (e instanceof HuntRequestError && e.confirmation) {
+          confirmation = e.confirmation;
+          continue;
+        }
+        setError((e as Error).message);
+        return;
+      }
     }
   }
   return (
@@ -219,6 +261,8 @@ function Officer({ hunt, refresh }: { hunt: Hunt; refresh: Refresh }) {
           {targets.map(target => <figure key={target.id}>
             <figcaption>{target.area}</figcaption>
             <Photo path={`/targets/${target.id}`} alt={`目標：${target.area}`} />
+            {canRemoveTarget && <button className={styles.remove} aria-label={`刪除目標：${target.area}`}
+              onClick={() => deleteTarget(target)}>刪除目標</button>}
           </figure>)}
         </details>}
       </div>
@@ -250,13 +294,17 @@ export default function PhotoHunt() {
   const [hunt, setHunt] = useState<Hunt>();
   const [error, setError] = useState('');
   const generation = useRef(0);
+  const snapshot = useRef<Hunt>(undefined);
   const loading = useRef(false);
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (incremental = false) => {
     const current = ++generation.current;
     loading.current = true;
+    const previous = incremental ? snapshot.current : undefined;
     try {
-      const data = await progress();
+      const update = await progress(previous);
       if (current === generation.current) {
+        const data = update && 'role' in update ? update : previous && mergeProgress(previous, update);
+        snapshot.current = data;
         setHunt(data);
         setError('');
       }
@@ -267,9 +315,9 @@ export default function PhotoHunt() {
     }
   }, []);
   useEffect(() => {
-    const update = () => { if (!document.hidden && !loading.current) void refresh(); };
+    const update = () => { if (!document.hidden && !loading.current) void refresh(true); };
     update();
-    const timer = setInterval(update, 10000);
+    const timer = setInterval(update, 28000);
     document.addEventListener('visibilitychange', update);
     return () => {
       clearInterval(timer);
@@ -287,10 +335,11 @@ export default function PhotoHunt() {
             {hunt?.event && <p className={styles.note}>{time(hunt.event.start)} — {time(hunt.event.end)}（台灣）</p>}
           </div>
           <div className={styles.row}>
-            <button onClick={refresh}>更新進度</button>
+            <button onClick={() => refresh()}>更新進度</button>
             {hunt && hunt.role !== 'guest' && <button onClick={async () => {
               try {
                 await request('/logout');
+                snapshot.current = undefined;
                 setHunt(previous => previous && {
                   role: 'guest', event: previous.event, phase: previous.phase, targets: [], attempts: [], ranking: [],
                 });
@@ -306,8 +355,8 @@ export default function PhotoHunt() {
       {error && <p role="alert">{error}</p>}
       {!hunt && !error && <p>正在讀取活動…</p>}
       {hunt?.role === 'guest' && <Login refresh={refresh} />}
-      {hunt?.role === 'officer' && <Officer hunt={hunt} refresh={refresh} />}
-      {hunt?.role === 'member' && <Member hunt={hunt} refresh={refresh} />}
+      {hunt?.role === 'officer' && <Officer hunt={hunt} refresh={() => refresh(true)} />}
+      {hunt?.role === 'member' && <Member hunt={hunt} refresh={() => refresh(true)} />}
     </main>
   );
 }

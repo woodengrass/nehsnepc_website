@@ -15,9 +15,10 @@ test('officers and members play a whole photo hunt on separate phones', async ({
   const local = await localHunt(baseURL!, 8788);
   const officer = page;
   const phones: Page[] = [];
-  const open = async () => {
+  const open = async (controlClock = false) => {
     const phone = await browser.newPage();
     phones.push(phone);
+    if (controlClock) await phone.clock.install();
     await phone.goto(route);
     return phone;
   };
@@ -67,7 +68,7 @@ test('officers and members play a whole photo hunt on separate phones', async ({
     await a.reload();
     await expect(a.getByLabel('我的個人代碼')).toHaveText(code);
     await capture(a, 'member');
-    const restored = await open();
+    const restored = await open(true);
     await restored.getByRole('button', { name: '找回進度' }).click();
     await restored.getByLabel('個人代碼').fill(code);
     await restored.getByRole('button', { name: '恢復登入' }).click();
@@ -82,6 +83,9 @@ test('officers and members play a whole photo hunt on separate phones', async ({
     await capture(officer, 'officer');
     await review.getByLabel('判定結果').selectOption('right');
     await review.getByRole('button', { name: '儲存判定' }).click();
+    await expect(review).toHaveCount(0);
+    await restored.bringToFront();
+    await restored.clock.runFor(28_000);
     await expect(leader).toContainText('2 / 2', { timeout: 20000 });
     await expect(restored.getByRole('status').filter({ hasText: '答對了' })).toHaveCount(2);
     await capture(restored, 'corrected');
@@ -95,6 +99,31 @@ test('officers and members play a whole photo hunt on separate phones', async ({
     await b.reload();
     await expect(b.getByRole('button', { name: '加入活動' })).toBeVisible();
     await capture(officer, 'removed');
+
+    await officer.getByText('目標照片 · 2', { exact: true }).click();
+    await officer.getByLabel('搜尋範圍').fill('尚未作答的目標');
+    await officer.getByLabel('選擇目標照片').setInputFiles(car);
+    await officer.getByRole('button', { name: '新增目標' }).click();
+    await expect(officer.getByText('目標照片 · 3', { exact: true })).toBeVisible();
+    await capture(officer, 'target-delete-before');
+    await officer.getByRole('button', { name: '刪除目標：尚未作答的目標' }).click();
+    await expect(officer.getByText('目標照片 · 2', { exact: true })).toBeVisible();
+    await capture(officer, 'target-delete-unanswered');
+
+    const confirmation = officer.waitForEvent('dialog');
+    const deleting = officer.getByRole('button', { name: '刪除目標：操場上空' }).click();
+    const dialog = await confirmation;
+    expect(dialog.message()).toContain('1 筆作答紀錄');
+    await dialog.accept();
+    await deleting;
+    await expect(officer.getByText('目標照片 · 1', { exact: true })).toBeVisible();
+    await expect(officer.getByText(/阿光.*1 \/ 1/)).toBeVisible();
+    await capture(officer, 'target-delete-answered');
+    await restored.bringToFront();
+    await restored.clock.runFor(28_000);
+    await expect(restored.getByText('已完成 1 / 1')).toBeVisible();
+    await expect(restored.getByRole('article', { name: /操場上空/ })).toHaveCount(0);
+    await capture(restored, 'target-delete-member');
 
     const logoutFailures = [];
     for (const [phone, role, privateContent] of [

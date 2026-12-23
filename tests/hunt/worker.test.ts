@@ -1,5 +1,6 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
 import sharp from 'sharp';
 import { localHunt, simulateJudge } from '../../scripts/local_hunt';
 import type { Hunt } from '../../lib/hunt/contract';
@@ -63,7 +64,7 @@ async function event(t: TestContext, start = Date.now() - minute, wrap?: (entry:
       cookie = response.headers.get('set-cookie')?.split(';')[0] ?? cookie;
     }
     const state = async (): Promise<Hunt> => (await request('/state')).json();
-    return { request, post, state };
+    return { request, post, state, cookie: () => cookie };
   }
   const officer = phone();
   await officer.post('/admin', { password: local.admin });
@@ -171,7 +172,9 @@ function faultEnvironment(req, env) {
       if (!methods.includes(method)) return Reflect.get(target, method);
       return async (...args) => {
         if (fault === 'before:' + label(method)) throw new Error(fault);
+        if (fault === 'race:get' && method === 'get') await removeDuringUpload();
         const result = await target[method](...args);
+        if (fault === 'race:put' && method === 'put') await removeDuringUpload();
         if (fault === 'after:' + label(method)) throw new Error(fault);
         if (fault === 'disconnect:put' && method === 'put') {
           await scheduler.wait(15000);
@@ -185,6 +188,19 @@ function faultEnvironment(req, env) {
       };
     },
   });
+  async function removeDuringUpload() {
+    const id = new URL(req.url).pathname.split('/')[2];
+    const url = new URL('/remove-target/' + id, req.url);
+    const headers = { origin: env.SITE, cookie: req.headers.get('x-race-officer'), 'content-type': 'application/json' };
+    const run = body => {
+      const json = JSON.stringify(body);
+      return worker.fetch(new Request(url, { method: 'POST', body: json,
+        headers: { ...headers, 'content-length': String(json.length) } }), env, {});
+    };
+    const first = await run({});
+    const status = first.status === 409 ? (await run(await first.json())).status : first.status;
+    if (status !== 200) throw new Error('Could not remove target during the upload: ' + status);
+  }
   const DB = {
     batch: env.DB.batch.bind(env.DB),
     prepare(sql) {
@@ -195,6 +211,7 @@ function faultEnvironment(req, env) {
         'INSERT INTO targets': 'target',
         'UPDATE attempts SET verdict=': 'judge',
         'DELETE FROM members': 'remove',
+        'DELETE FROM targets': 'remove-target',
         'SELECT key AS photo': 'references',
       };
       const prefix = Object.keys(operations).find(prefix => sql.trimStart().startsWith(prefix));
@@ -211,7 +228,11 @@ function faultEnvironment(req, env) {
       };
     },
   };
-  return { ...env, DB, PHOTOS: wrap(env.PHOTOS, method => method, ['put', 'get', 'list', 'delete']) };
+  const IMAGES = fault === 'images:quota' ? {
+    input() { throw Object.assign(new Error('Images quota'), { code: 9422 }); },
+  } : env.IMAGES;
+  const PHOTOS = wrap(env.PHOTOS, method => method, ['put', 'get', 'list', 'delete']);
+  return { ...env, DB, IMAGES, PHOTOS };
 }
 
 export default {
@@ -229,6 +250,169 @@ export default {
 `;
 }
 
+function meterStorage(entry: string) {
+  return `
+import worker from ${JSON.stringify(entry)};
+export default {
+  async fetch(req, env, ctx) {
+    if (!req.headers.has('x-meter')) return worker.fetch(req, env, ctx);
+    const started = performance.now();
+    const counts = { read: 0, written: 0, d1: 0, get: 0, put: 0, list: 0, delete: 0, images: 0 };
+    const statements = new WeakMap();
+    function count(result) {
+      counts.read += result.meta.rows_read;
+      counts.written += result.meta.rows_written;
+      return result;
+    }
+    function statement(sql) {
+      function bind(inner) {
+        const wrapped = {
+          bind: (...args) => bind(inner.bind(...args)),
+          all: async () => { counts.d1++; return count(await inner.all()); },
+          run: async () => { counts.d1++; return count(await inner.run()); },
+          async first(column) {
+            counts.d1++;
+            const row = count(await inner.all()).results[0];
+            return column ? row?.[column] ?? null : row ?? null;
+          },
+        };
+        statements.set(wrapped, inner);
+        return wrapped;
+      }
+      return bind(env.DB.prepare(sql));
+    }
+    const DB = {
+      prepare: statement,
+      async batch(queries) {
+        counts.d1++;
+        return (await env.DB.batch(queries.map(query => statements.get(query)))).map(count);
+      },
+    };
+    const PHOTOS = new Proxy(env.PHOTOS, {
+      get(target, method) {
+        return (...args) => { counts[method]++; return target[method](...args); };
+      },
+    });
+    const IMAGES = { input(body) { counts.images++; return env.IMAGES.input(body); } };
+    const bindings = { ...env, DB, PHOTOS, IMAGES };
+    let result;
+    if (new URL(req.url).pathname === '/test-scheduled') {
+      await worker.scheduled({ scheduledTime: Date.now() + 10 * 60000 }, bindings);
+      result = new Response(null, { status: 204 });
+    } else {
+      result = await worker.fetch(req, bindings, ctx);
+    }
+    result.headers.set('x-meter', JSON.stringify({ ...counts, wall: performance.now() - started }));
+    return result;
+  },
+};
+`;
+}
+
+test('routine progress and an event day meet the Free plan D1 budgets at 1,000 attempts', async t => {
+  const { runtime, officer, join, phone, password, addTarget, end } = await event(t, undefined, meterStorage);
+  const members = await Promise.all(Array.from({ length: 30 }, (_, i) => join(`Budget ${i}`)));
+  const member = members[0];
+  const targets = await Promise.all(Array.from({ length: 20 }, () => addTarget()));
+  const ids = await Promise.all(members.map(async member => (await member.state()).self!.id));
+  const db = await runtime.getD1Database('DB');
+  const bucket = await runtime.getR2Bucket('PHOTOS');
+  const sent = Date.now() - minute;
+  const keys = Array.from({ length: 1000 }, (_, i) => `members/${ids[i % 30]}/${crypto.randomUUID()}`);
+  await db.batch(keys.map((key, i) => db.prepare(`INSERT INTO attempts(member,target,request,photo,sent)
+    VALUES (?,?,?,?,?)`).bind(ids[i % 30], targets[i % 20], crypto.randomUUID(), key, sent)));
+  await db.prepare("UPDATE attempts SET verdict='right',source='judge'").run();
+  for (let i = 0; i < keys.length; i += 25) {
+    await Promise.all(keys.slice(i, i + 25).map(key => bucket.put(key, 'seed photo')));
+  }
+  const metered = async (player: typeof officer, path: string, status: number, body?: object) => {
+    const response = await player.request(path, body, { 'x-meter': '1' });
+    const metrics = JSON.parse(response.headers.get('x-meter')!) as {
+      read: number; written: number; d1: number; get: number; put: number; list: number; delete: number;
+      images: number; wall: number;
+    };
+    assert.equal(response.status, status, `${path}: ${response.status}`);
+    return { response, metrics };
+  };
+  const sync = (state: Hunt) => '/state?' + new URLSearchParams({
+    since: String(state.revision), view: state.self?.id ?? state.role, phase: state.phase,
+  });
+  const initialMember = await member.state();
+  const initialOfficer = await officer.state();
+  assert.equal(initialOfficer.attempts.length, 1000);
+  const idle = await metered(member, sync(initialMember), 204);
+  const idleOfficer = await metered(officer, sync(initialOfficer), 204);
+  const ownSeq = initialMember.attempts[0].seq;
+  const override = await metered(officer, `/attempts/${ownSeq}`, 200, { verdict: 'wrong' });
+  const delta = await metered(member, sync(initialMember), 200);
+  const deltaOfficer = await metered(officer, sync(initialOfficer), 200);
+  assert.deepEqual((await delta.response.json()).attempts.map((a: { seq: number }) => a.seq), [ownSeq]);
+  assert.deepEqual((await deltaOfficer.response.json()).attempts.map((a: { seq: number }) => a.seq), [ownSeq]);
+  const other = await metered(members[1], sync({ ...initialMember, self: (await members[1].state()).self }), 200);
+  assert.deepEqual((await other.response.json()).attempts, []);
+  const memberFull = await metered(member, '/state', 200);
+  const officerFull = await metered(officer, '/state', 200);
+  const image = await metered(member, `/attempts/${ownSeq}`, 200);
+  const cron = await metered(officer, '/test-scheduled', 204);
+  const noisy = await sharp(randomBytes(1280 * 1280 * 3), {
+    raw: { width: 1280, height: 1280, channels: 3 },
+  }).jpeg({ quality: 95 }).toBuffer();
+  const submit = await metered(member, `/attempts/${targets[0]}/${crypto.randomUUID()}`, 200, noisy);
+  const create = await metered(officer, `/targets/${crypto.randomUUID()}?area=new`, 200, noisy);
+  const transient = phone();
+  const login = await metered(transient, '/join', 200, { nickname: 'Spare', password });
+  const targetDeletion = await metered(officer, `/remove-target/${targets[19]}`, 409, {});
+  const remove = await metered(officer, `/remove-target/${targets[19]}`, 200, await targetDeletion.response.json());
+
+  const metrics = {
+    idle: idle.metrics, idleOfficer: idleOfficer.metrics, delta: delta.metrics, deltaOfficer: deltaOfficer.metrics,
+    other: other.metrics, memberFull: memberFull.metrics, officerFull: officerFull.metrics,
+    override: override.metrics, image: image.metrics, cron: cron.metrics, submit: submit.metrics,
+    create: create.metrics, login: login.metrics, deletePrompt: targetDeletion.metrics, remove: remove.metrics,
+  };
+  t.diagnostic(`D1/R2 operation metadata and local Worker wall ms: ${JSON.stringify(metrics)}`);
+  assert.ok(idle.metrics.read <= 5 && idleOfficer.metrics.read <= 5, 'idle refresh must not scan attempts');
+  assert.ok(delta.metrics.read <= 45 && deltaOfficer.metrics.read <= 45, 'one changed answer must not scan attempts');
+  assert.equal(idle.metrics.written + idleOfficer.metrics.written + delta.metrics.written + deltaOfficer.metrics.written, 0);
+
+  const perScreen = Math.ceil(8 * 3600 / 28);
+  const refreshes = 32 * perScreen;
+  const changed = Math.max(delta.metrics.read, deltaOfficer.metrics.read, other.metrics.read);
+  const uploads = 1000;
+  const runs = 288; // Every five minutes for the full UTC day.
+  const shapeChanges = 20 + 20 + 1; // Every target added/deleted separately and the event opening.
+  const photoReads = 2 * (32 * 20 + 3 * uploads); // Each permitted viewer loads each photo twice.
+  const requests = refreshes + 2 * (uploads * 2 + 20 * 3 + 32) + 2 * uploads + 40 + photoReads + runs + 32;
+  const reads = (refreshes + uploads * 2) * changed + 32 * uploads * 2 * 2 + runs * cron.metrics.read +
+    photoReads * image.metrics.read + uploads * (submit.metrics.read + override.metrics.read) +
+    shapeChanges * (30 * memberFull.metrics.read + 2 * officerFull.metrics.read) +
+    30 * memberFull.metrics.read + 2 * officerFull.metrics.read +
+    20 * (create.metrics.read + targetDeletion.metrics.read + remove.metrics.read) + 32 * login.metrics.read;
+  const writes = uploads * (submit.metrics.written + override.metrics.written) + runs * cron.metrics.written +
+    20 * (create.metrics.written + remove.metrics.written) + 32 * login.metrics.written;
+  t.diagnostic(`projected day: ${reads} D1 rows read, ${writes} rows written, ${requests} Worker requests`);
+  assert.ok(reads > refreshes && reads <= 2_500_000, `D1 reads: ${reads}`);
+  assert.ok(writes > uploads && writes <= 50_000, `D1 writes: ${writes}`);
+  assert.ok(requests <= 50_000, `Worker requests: ${requests}`);
+
+  const r2ClassA = uploads + 20 + runs * (cron.metrics.list + 1);
+  const r2ClassB = photoReads + uploads * submit.metrics.get;
+  const maxSubrequests = Math.max(submit.metrics.d1 + submit.metrics.get + submit.metrics.put + submit.metrics.images + 1,
+    cron.metrics.d1 + cron.metrics.list + 4);
+  t.diagnostic(`projected R2: ${r2ClassA} Class A, ${r2ClassB} Class B; ${maxSubrequests} subrequests with sweep margin`);
+  assert.ok(maxSubrequests <= 25);
+  assert.ok(r2ClassA <= 500_000 && r2ClassB <= 5_000_000);
+
+  // The clock alone must open the event, without a new state revision.
+  const start = Date.now() + 1000;
+  await officer.post('/event', { start, end });
+  const waiting = await member.state();
+  assert.equal(waiting.phase, 'waiting');
+  while (Date.now() < start) await new Promise(resolve => setTimeout(resolve, start - Date.now()));
+  const opening = await metered(member, sync(waiting), 200);
+  assert.equal((await opening.response.json()).phase, 'open');
+});
+
 async function storageEvent(t: TestContext) {
   const current = await event(t, undefined, storageFaults);
   const bucket = await current.runtime.getR2Bucket('PHOTOS');
@@ -239,6 +423,68 @@ async function storageEvent(t: TestContext) {
   });
   return { ...current, keys, sweep };
 }
+
+test('target deletion rechecks the exact answers the officer confirmed', async t => {
+  const { addTarget, officer, join, keys, sweep } = await storageEvent(t);
+  const target = await addTarget();
+  const member = await join('Player');
+  const remove = `/remove-target/${target}`;
+  assert.equal((await member.request(remove, {})).status, 403);
+  await member.post(`/attempts/${target}/${crypto.randomUUID()}`, photo);
+  const stale = await officer.request(remove, {});
+  assert.equal(stale.status, 409);
+  const confirmation = await stale.json();
+  assert.equal(confirmation.count, 1);
+  assert.equal((await member.state()).ranking[0].solved, 1);
+  const later = await join('Later');
+  await later.post(`/attempts/${target}/${crypto.randomUUID()}`, photo);
+  const reconfirm = await officer.request(remove, confirmation);
+  assert.equal(reconfirm.status, 409);
+  const current = await reconfirm.json();
+  assert.equal(current.count, 2);
+  const lost = await officer.request(remove, current, { 'x-storage-fault': 'after:remove-target' });
+  assert.equal(lost.status, 503);
+  assert.deepEqual((await member.state()).targets, []);
+  assert.deepEqual((await member.state()).attempts, []);
+  assert.equal((await member.state()).ranking[0].solved, 0);
+  const closedTarget = await addTarget();
+  await officer.post('/event', { start: Date.now() - 2 * minute, end: Date.now() - minute });
+  assert.equal((await officer.request(`/remove-target/${closedTarget}`, {})).status, 403);
+  assert.equal((await sweep()).status, 204);
+  assert.equal((await keys()).length, 1);
+  assert.equal((await officer.request(`/targets/${closedTarget}`)).status, 200);
+});
+
+for (const fault of ['race:put', 'race:get']) {
+  test(`target deletion racing ${fault === 'race:put' ? 'storage' : 'judging'} reports the removal`, async t => {
+    const { addTarget, officer, join, keys, sweep } = await storageEvent(t);
+    const target = await addTarget();
+    const member = await join('Player');
+    const upload = await member.request(`/attempts/${target}/${crypto.randomUUID()}`, photo, {
+      'x-storage-fault': fault, 'x-race-officer': officer.cookie(),
+    });
+    assert.equal(upload.status, 410);
+    assert.match((await upload.json()).error, /目標已被幹部刪除/);
+    const state = await member.state();
+    assert.deepEqual(state.targets, []);
+    assert.deepEqual(state.attempts, []);
+    assert.equal(state.ranking[0].solved, 0);
+    assert.equal((await sweep()).status, 204);
+    assert.deepEqual(await keys(), []);
+  });
+}
+
+test('the member can distinguish Images quota exhaustion from a broken photo', async t => {
+  const { addTarget, join } = await storageEvent(t);
+  const target = await addTarget();
+  const member = await join('Player');
+  const upload = `/attempts/${target}/${crypto.randomUUID()}`;
+  const quota = await member.request(upload, photo, { 'x-storage-fault': 'images:quota' });
+  const invalid = await member.request(upload, Buffer.from('not an image'));
+  assert.equal(quota.status, 503);
+  assert.match((await quota.json()).error, /額度/);
+  assert.equal(invalid.status, 415);
+});
 
 for (const kind of ['attempt', 'target'] as const) {
   const storageSteps = kind === 'attempt'
