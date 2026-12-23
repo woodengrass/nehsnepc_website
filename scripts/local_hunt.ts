@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
+import { readdir, readFile } from 'node:fs/promises';
 import { isDeepStrictEqual } from 'node:util';
 import { Miniflare, Response, convertV4MiniflareOptions } from 'miniflare';
 import sharp from 'sharp';
@@ -90,8 +90,16 @@ export async function localHunt(site: string, port = 0, persist = false, wrap?: 
   });
   try {
     const db = await runtime.getD1Database('DB');
-    const schema = await readFile('hunt/migrations/0001_event.sql', 'utf8');
-    await db.batch(schema.split(';').filter(sql => sql.trim()).map(sql => db.prepare(sql)));
+    const migrations = 'hunt/migrations';
+    await db.prepare('CREATE TABLE IF NOT EXISTS local_migrations (name TEXT PRIMARY KEY)').run();
+    for (const name of (await readdir(migrations)).filter(name => name.endsWith('.sql')).sort()) {
+      if (await db.prepare('SELECT name FROM local_migrations WHERE name=?').bind(name).first()) continue;
+      const sql = await readFile(`${migrations}/${name}`, 'utf8');
+      // The original migration had no triggers; later migrations separate statements with blank lines.
+      const statements = sql.split(name === '0001_event.sql' ? ';' : /;\n(?:\n|$)/).filter(sql => sql.trim());
+      await db.batch([...statements.map(sql => db.prepare(sql)),
+        db.prepare('INSERT INTO local_migrations VALUES (?)').bind(name)]);
+    }
     return { runtime, admin, password, url: (await runtime.ready).origin, calls: judge.calls };
   } catch (error) {
     await runtime.dispose();

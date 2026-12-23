@@ -89,7 +89,7 @@ export async function login(req: Request, env: Env, path: string, canJoin: boole
     if (!name || name.length > 20 || /[\p{Cc}\p{Cf}]/u.test(name)) throw new Problem(400, '請輸入 1 至 20 字的暱稱。');
     const id = crypto.randomUUID();
     const [joined] = await env.DB.batch([
-      env.DB.prepare('INSERT INTO members VALUES (?,?,?) ON CONFLICT(nickname) DO NOTHING').bind(id, name, newCode()),
+      env.DB.prepare('INSERT INTO members(id,nickname,code) VALUES (?,?,?) ON CONFLICT(nickname) DO NOTHING').bind(id, name, newCode()),
       env.DB.prepare('INSERT INTO sessions SELECT ?,id,? FROM members WHERE id=?').bind(token, expires, id),
     ]);
     if (!joined.meta.changes) throw new Problem(409, '這個暱稱已有人使用，請換一個或用代碼找回進度。');
