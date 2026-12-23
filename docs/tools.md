@@ -22,6 +22,10 @@ Each phone gets a session; a private recovery code grants access on a second pho
 
 Attempts are unlimited, three seconds apart per target. Each successful target counts once. The first accepted submission for each target determines the finish order, measured by database insertion order. Rejudging uses that original order so network latency at the AI provider or a slow manual review cannot break ties. A correction supersedes automation, including a response still in flight. The fixed model judges physical identity and viewpoint separately; only two positive decisions count. Uncertainty and service failures leave the photo for an officer. See [judging decision](../hunt/same-judge-throughout-event.adr.md).
 
+Officers can delete targets before or during play. An unanswered target is removed directly. For an answered target, confirm the count of answer records to be removed; if answers changed since that count, the officer must confirm again. Deletion removes the target and answers from the rankings immediately, and the photo sweep removes the underlying files. If a target is removed while a member is submitting, tell them to choose another target.
+
+Visible screens check progress every 28 seconds. Uploads and officer changes refresh the acting screen immediately; an idle poll skips photo and answer history. Progress checks still authenticate every viewer. See the [Free-plan workload and rehearsal](./technical-stack.md#free-plan-workload).
+
 Only nicknames and scores are shared on the board. Students should avoid faces, name tags and private material. Browser resizing reduces mobile traffic; the Worker independently transcodes and retains only image pixels. Only the owner and officers can fetch a submitted photo. Deleting a participant revokes their sessions and removes submissions. At event end plus 30 days member images become inaccessible, with physical R2 deletion on the next five-minute sweep. Target photos and score records remain. See [operations and provider retention](./technical-stack.md#photo-hunt).
 
 ## History
