@@ -17,7 +17,7 @@ test('the simulator rejects requests missing any required OpenAI input', async (
   const images = (data: string) => [{ role: 'user', content: Array.from({ length: 2 }, () =>
     ({ type: 'input_image', detail: 'high', image_url: `data:image/webp;base64,${data}` })) }];
   const body = {
-    model: 'gpt-5.4-mini-2026-03-17', store: false, max_output_tokens: 128,
+    model: 'gpt-6-luna', reasoning: { effort: 'low' }, store: false, max_output_tokens: 2000,
     instructions: 'Compare the same physical object and its viewing angle.',
     input: images(image),
     text: { format: {
@@ -39,8 +39,9 @@ test('the simulator rejects requests missing any required OpenAI input', async (
     (await send({ ...body, text: undefined }, auth)).status,
     (await send({ ...body, instructions: undefined }, auth)).status,
     (await send({ ...body, input: images('') }, auth)).status,
+    (await send({ ...body, max_output_tokens: 128 }, auth)).status,
     judge.calls(),
-  ], [401, 401, 400, 400, 400, 400, 0]);
+  ], [401, 401, 400, 400, 400, 400, 400, 0]);
   assert.equal((await send(body, auth)).status, 200);
 });
 

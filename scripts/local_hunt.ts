@@ -33,11 +33,13 @@ export function simulateJudge(key: string) {
       }
       const body = await req.json().catch(() => null) as {
         model?: string; store?: boolean; instructions?: string;
+        reasoning?: { effort?: string }; max_output_tokens?: number;
         input?: { role?: string; content?: Parameters<typeof validImage>[0][] }[];
         text?: { format?: unknown };
       } | null;
       const message = body?.input?.[0];
-      if (body?.model !== 'gpt-5.4-mini-2026-03-17' || body.store !== false ||
+      if (body?.model !== 'gpt-6-luna' || body.reasoning?.effort !== 'low' || body.store !== false ||
+          !((body.max_output_tokens ?? 0) >= 2000) ||
           typeof body.instructions !== 'string' || !body.instructions.trim() ||
           !isDeepStrictEqual(body.text?.format, photoFormat) ||
           !Array.isArray(body.input) || body.input.length !== 1 || message?.role !== 'user' ||
