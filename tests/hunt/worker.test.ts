@@ -1,8 +1,9 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
+import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
 import sharp from 'sharp';
-import { localHunt, simulateJudge } from '../../scripts/local_hunt';
+import { decisionPrompt, decisionQuestions, localHunt, migrateHunt, simulateJudge } from '../../scripts/local_hunt';
 import type { Hunt } from '../../lib/hunt/contract';
 
 const origin = 'http://127.0.0.1:3000';
@@ -10,39 +11,154 @@ const minute = 60_000;
 const photo = await sharp('public/images/generated/hero-1280.webp').jpeg()
   .withExif({ IFD3: { GPSLatitudeRef: 'N', GPSLatitude: '24/1 45/1 0/1' } }).toBuffer();
 
+function distinctPhoto(index: number) {
+  return sharp({ create: { width: 64, height: 64, channels: 3,
+    background: { r: index, g: 110, b: 255 - index } } }).jpeg().toBuffer();
+}
+
+test('only five recorded photos are allowed, even when the last slot races', async t => {
+  const { join, addTarget, runtime, calls } = await event(t);
+  const player = await join('First');
+  const other = await join('Second');
+  const target = await addTarget();
+  const db = await runtime.getD1Database('DB');
+  const upload = () => `/attempts/${target}/${crypto.randomUUID()}`;
+  const original = await distinctPhoto(20);
+  await player.post(upload(), original);
+  for (const member of [player, other]) {
+    const duplicate = await member.request(upload(), original);
+    assert.equal(duplicate.status, 409);
+    assert.match((await duplicate.json()).error, /已上傳過，未扣除次數/);
+  }
+  assert.equal(calls(), 1);
+  assert.equal((await other.state()).attempts.length, 0);
+  assert.equal((await player.request(upload(), await distinctPhoto(40))).status, 429);
+  for (const color of [60, 80, 100]) {
+    await db.prepare('UPDATE attempts SET sent=sent-3001').run();
+    await player.post(upload(), await distinctPhoto(color));
+  }
+  assert.deepEqual((await player.state()).attempts.map(a => a.verdict), ['review', 'wrong', 'angle', 'right']);
+  await db.prepare('UPDATE attempts SET sent=sent-3001').run();
+  const contenders = await Promise.all([120, 140, 160].map(distinctPhoto));
+  const slots = await Promise.all(contenders.map(image => player.request(upload(), image)));
+  assert.deepEqual(slots.map(r => r.status).sort(), [200, 429, 429]);
+  for (const refused of slots.filter(r => !r.ok)) assert.match((await refused.json()).error, /已用完 5 次/);
+  await db.prepare('UPDATE attempts SET sent=sent-3001').run();
+  assert.equal((await player.request(upload(), await distinctPhoto(180))).status, 429);
+  assert.equal((await player.state()).attempts.length, 5);
+  assert.equal(calls(), 5);
+});
+
+test('two browsers selecting the same original cannot both record it for one target', async t => {
+  const { join, addTarget, calls, officer } = await event(t);
+  const [first, second] = await Promise.all([join('First'), join('Second')]);
+  const target = await addTarget();
+  const fingerprint = { 'X-Original-Photo': randomBytes(32).toString('hex') };
+  const race = await Promise.all([first, second].map(async (member, i) =>
+    member.request(`/attempts/${target}/${crypto.randomUUID()}`, await distinctPhoto(40 + i * 20), fingerprint)));
+  assert.deepEqual(race.map(r => r.status).sort(), [200, 409]);
+  assert.equal(calls(), 1);
+  assert.equal((await officer.state()).attempts.length, 1);
+  const [next, sharedJpeg] = race[0].ok ? [second, 40] : [first, 60];
+  const distinct = await next.request(`/attempts/${target}/${crypto.randomUUID()}`, await distinctPhoto(sharedJpeg),
+    { 'X-Original-Photo': randomBytes(32).toString('hex') });
+  assert.equal(distinct.status, 200, 'distinct originals may collapse to the same resized JPEG');
+  const otherTarget = await addTarget();
+  const other = await second.request(`/attempts/${otherTarget}/${crypto.randomUUID()}`, await distinctPhoto(60), fingerprint);
+  assert.equal(other.status, 200, 'fingerprints are scoped to the target');
+});
+
+test('best counting scores set the ranking and lower later scores leave ties alone', async t => {
+  const { join, addTarget, officer, runtime } = await event(t);
+  const target = await addTarget();
+  const secondTarget = await addTarget();
+  const first = await join('Zulu');
+  const second = await join('Alpha');
+  for (const [i, player] of [first, second, first, second].entries()) {
+    await player.post(`/attempts/${i < 2 ? target : secondTarget}/${crypto.randomUUID()}`, await distinctPhoto(i));
+  }
+  const frame = async () => (await officer.state()).ranking.map(row => [row.nickname, row.total]);
+  const [pending, wrong, angle, right] = (await officer.state()).attempts;
+  assert.deepEqual([right, angle, wrong, pending].map(a => [a.verdict, a.score]),
+    [['right', 72.5], ['angle', 49.9], ['wrong', 0], ['review', null]]);
+  assert.deepEqual(await frame(), [['Zulu', 72.5], ['Alpha', 0]]);
+  await officer.post(`/attempts/${angle.seq}`, { verdict: 'right', score: 72.5 });
+  assert.deepEqual(await frame(), [['Zulu', 72.5], ['Alpha', 72.5]]);
+  const db = await runtime.getD1Database('DB');
+  await db.prepare('UPDATE attempts SET sent=sent-3001').run();
+  await first.post(`/attempts/${target}/${crypto.randomUUID()}`, await distinctPhoto(11));
+  const later = (await first.state()).attempts[0];
+  await officer.post(`/attempts/${later.seq}`, { verdict: 'right', score: 50 });
+  assert.deepEqual(await frame(), [['Zulu', 72.5], ['Alpha', 72.5]]);
+  await officer.post(`/attempts/${pending.seq}`, { verdict: 'right', score: 65.1 });
+  assert.deepEqual(await frame(), [['Alpha', 137.6], ['Zulu', 72.5]]);
+  assert.equal((await officer.request(`/attempts/${pending.seq}`, { verdict: 'right', score: 49.9 })).status, 400);
+  assert.deepEqual(await frame(), [['Alpha', 137.6], ['Zulu', 72.5]]);
+  await officer.post(`/attempts/${pending.seq}`, { verdict: 'review', score: null });
+  assert.deepEqual(await frame(), [['Zulu', 72.5], ['Alpha', 72.5]]);
+  await officer.post(`/attempts/${right.seq}`, { verdict: 'wrong', score: 0 });
+  assert.deepEqual(await frame(), [['Alpha', 72.5], ['Zulu', 50]], '50 counts when it is the best score');
+});
+
 test('the simulator rejects requests missing any required OpenAI input', async () => {
   const judge = simulateJudge('local-test-key');
-  const choice = { type: 'string', enum: ['yes', 'no', 'uncertain'] };
   const image = (await sharp(photo).resize(32).webp().toBuffer()).toString('base64');
-  const images = (data: string) => [{ role: 'user', content: Array.from({ length: 2 }, () =>
-    ({ type: 'input_image', detail: 'high', image_url: `data:image/webp;base64,${data}` })) }];
+  const part = (data: string) => ({ type: 'input_image', detail: 'high', image_url: `data:image/webp;base64,${data}` });
   const body = {
-    model: 'gpt-6-luna', reasoning: { effort: 'low' }, store: false, max_output_tokens: 2000,
-    instructions: 'Compare the same physical object and its viewing angle.',
-    input: images(image),
-    text: { format: {
-      type: 'json_schema', name: 'photo_match', strict: true,
-      schema: { type: 'object', properties: { object: choice, angle: choice },
-        required: ['object', 'angle'], additionalProperties: false },
-    } },
+    model: 'gpt-6-luna', questions: decisionQuestions,
+    input: [{ role: 'user', content: [decisionPrompt, part(image), part(image)] }],
   };
-  const send = (payload: object, authorization?: string) => judge.fetch(new Request('https://api.openai.com/v1/responses', {
+  const send = (payload: object, authorization?: string) => judge.fetch(new Request('https://api.openai.com/v1/decisions', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...(authorization && { Authorization: authorization }) },
     body: JSON.stringify(payload),
   }));
   const auth = 'Bearer local-test-key';
   assert.deepEqual([
-    (await send({ input: images('') })).status,
+    (await send({ input: [] })).status,
     (await send(body)).status,
     (await send({ ...body, model: undefined }, auth)).status,
-    (await send({ ...body, text: undefined }, auth)).status,
-    (await send({ ...body, instructions: undefined }, auth)).status,
-    (await send({ ...body, input: images('') }, auth)).status,
+    (await send({ ...body, questions: [...decisionQuestions].reverse() }, auth)).status,
+    (await send({ ...body, input: [{ role: 'user', content: [part(image), part(image)] }] }, auth)).status,
+    (await send({ ...body, input: [{ role: 'user', content: [decisionPrompt, part(image), part('')] }] }, auth)).status,
     (await send({ ...body, max_output_tokens: 128 }, auth)).status,
     judge.calls(),
   ], [401, 401, 400, 400, 400, 400, 400, 0]);
   assert.equal((await send(body, auth)).status, 200);
+});
+
+test('scoring migration preserves a scheduled event and its old answers without inventing points', async t => {
+  const local = new Miniflare(convertV4MiniflareOptions({
+    modules: true, script: 'export default { fetch() { return new Response(); } }', d1Databases: ['DB'],
+  }));
+  t.after(() => local.dispose());
+  const db = await local.getD1Database('DB');
+  await migrateHunt(db, '0002');
+  const start = Date.parse('2026-12-30T14:10:00+08:00');
+  const end = Date.parse('2026-12-30T15:00:00+08:00');
+  await db.batch([
+    db.prepare('INSERT INTO event VALUES (1,?,?)').bind(start, end),
+    db.prepare("INSERT INTO members VALUES ('m','舊社員','old-code')"),
+    db.prepare("INSERT INTO targets VALUES ('t','教室','targets/t')"),
+    db.prepare("INSERT INTO sessions VALUES ('old-session','m',?)").bind(end),
+    db.prepare(`INSERT INTO attempts(member,target,request,photo,sent,verdict,source) VALUES
+      ('m','t','one','members/m/one',?,'right','judge'),('m','t','two','members/m/two',?,'review','judging')`)
+      .bind(start, start + 3000),
+  ]);
+  const original = (await db.prepare('SELECT * FROM attempts ORDER BY seq').all()).results;
+  await migrateHunt(db);
+  assert.deepEqual(await db.prepare('SELECT start,end FROM event').first(), { start, end });
+  assert.equal(await db.prepare("SELECT member FROM sessions WHERE token='old-session'").first('member'), 'm');
+  assert.equal(await db.prepare("SELECT photo FROM targets WHERE id='t'").first('photo'), 'targets/t');
+  assert.deepEqual((await db.prepare('SELECT * FROM attempts ORDER BY seq').all()).results,
+    original.map(row => ({ ...row, score_tenths: null, jpeg_hash: null, original_hash: null })));
+  assert.equal(await db.prepare('SELECT solved FROM ranking').first('solved'), 1, 'old Worker can still read the board');
+  assert.deepEqual(await db.prepare('SELECT nickname,solved,total FROM score_ranking').first(),
+    { nickname: '舊社員', solved: 1, total: 0 });
+  await db.prepare("UPDATE attempts SET verdict='wrong',source='officer' WHERE seq=1").run();
+  await db.prepare("INSERT INTO attempts(member,target,request,photo,sent) VALUES ('m','t','three','members/m/three',?)")
+    .bind(start + 6000).run();
+  assert.equal(await db.prepare('SELECT COUNT(*) AS count FROM attempts').first('count'), 3, 'old Worker can still write');
 });
 
 async function event(t: TestContext, start = Date.now() - minute, wrap?: (entry: string) => string) {
@@ -98,14 +214,14 @@ test('opening, membership, private originals, unique names, retries and a failed
   assert.equal((await sharp(await targetPhoto.arrayBuffer()).metadata()).exif, undefined);
   const send = `/attempts/${target}/${crypto.randomUUID()}`;
   await Promise.all([first.post(send, photo), first.post(send, photo)]);
-  assert.equal((await first.request(`/attempts/${target}/${crypto.randomUUID()}`, photo)).status, 429);
+  assert.equal((await first.request(`/attempts/${target}/${crypto.randomUUID()}`, photo)).status, 409);
   assert.equal(calls(), 1);
   assert.deepEqual((await first.state()).attempts.map(a => a.verdict), ['right']);
   const second = await join('B');
   assert.equal((await second.request('/attempts/1')).status, 403);
   assert.deepEqual((await second.state()).attempts, []);
-  for (const member of [second, await join('C'), await join('D')]) {
-    await member.post(`/attempts/${target}/${crypto.randomUUID()}`, photo);
+  for (const [i, member] of [second, await join('C'), await join('D')].entries()) {
+    await member.post(`/attempts/${target}/${crypto.randomUUID()}`, await sharp(photo).flop().modulate({ hue: (i + 1) * 35 }).jpeg().toBuffer());
   }
   assert.equal(calls(), 4);
   const { attempts } = await officer.state();
@@ -114,11 +230,11 @@ test('opening, membership, private originals, unique names, retries and a failed
   const image = await sharp(await stored.arrayBuffer()).metadata();
   assert.equal(image.width, 960);
   assert.equal(image.exif, undefined);
-  await officer.post('/attempts/2', { verdict: 'right' });
+  await officer.post('/attempts/2', { verdict: 'right', score: 72.5 });
   const tied = [['Z', 1], ['B', 1]];
   assert.deepEqual((await second.state()).ranking.slice(0, 2).map(r => [r.nickname, r.solved]), tied, 'member finish order');
   assert.deepEqual((await officer.state()).ranking.slice(0, 2).map(r => [r.nickname, r.solved]), tied, 'officer finish order');
-  await officer.post('/attempts/1', { verdict: 'wrong' });
+  await officer.post('/attempts/1', { verdict: 'wrong', score: 0 });
   await first.post(send, photo);
   assert.equal((await first.state()).ranking[0].nickname, 'B');
   assert.equal((await first.state()).attempts[0].verdict, 'wrong');
@@ -169,21 +285,22 @@ test('join, restore and officer login limits share an IPv6 /64 and keep other ne
   assert.deepEqual([(await ipv4('192.0.2.8')).status, (await ipv4('192.0.2.9')).status], [429, 401]);
 });
 
-test('30 simultaneous uploads record the expected verdicts in each of five rounds', async t => {
+test('30 simultaneous uploads record the expected scores in each of five rounds', async t => {
   const { join, officer, addTarget, calls } = await event(t);
   const members = await Promise.all(Array.from({ length: 30 }, (_, i) => join(`M${i}`)));
+  const images = await Promise.all(members.map((_, i) => distinctPhoto(i * 7)));
+  const cycle = ['right:72.5', 'angle:49.9', 'wrong:0', 'review:null', 'right:86.2', 'review:null', 'review:null', 'review:null'];
   for (let round = 1; round <= 5; round++) {
     const id = await addTarget();
-    await Promise.all(members.map(member => member.post(`/attempts/${id}/${crypto.randomUUID()}`, photo)));
+    await Promise.all(members.map((member, i) => member.post(`/attempts/${id}/${crypto.randomUUID()}`, images[i])));
     const results = (await officer.state()).attempts.filter(a => a.target === id);
     assert.equal(results.length, 30);
     assert.equal(new Set(results.map(a => a.member)).size, 30);
     assert.equal(results.filter(a => a.source === 'judge').length, 30);
     assert.equal(calls(), round * 30);
-    const expected = round % 2 ? [8, 8, 7, 7] : [7, 7, 8, 8];
-    const counts = ['right', 'angle', 'wrong', 'review'].map(verdict => results.filter(a => a.verdict === verdict).length);
-    assert.deepEqual(counts, expected, `round ${round}: right, angle, wrong, review`);
-    t.diagnostic(`round ${round}: 30 distinct members; ${counts[0]} right, ${counts[1]} angle, ${counts[2]} wrong, ${counts[3]} expected reviews; 0 unexpected`);
+    const expected = members.map((_, i) => cycle[((round - 1) * 30 + i) % cycle.length]);
+    assert.deepEqual(results.map(a => `${a.verdict}:${a.score}`).sort(), expected.sort(), `round ${round}: verdicts and scores`);
+    t.diagnostic(`round ${round}: all 30 scores and verdicts match; 0 unexpected failures`);
   }
 });
 
@@ -364,9 +481,8 @@ test('measure the Paid event budget and keep member history reads bounded at 1,0
   const bucket = await runtime.getR2Bucket('PHOTOS');
   const sent = Date.now() - minute;
   const keys = Array.from({ length: 1000 }, (_, i) => `members/${ids[i % 30]}/${crypto.randomUUID()}`);
-  await db.batch(keys.map((key, i) => db.prepare(`INSERT INTO attempts(member,target,request,photo,sent)
-    VALUES (?,?,?,?,?)`).bind(ids[i % 30], targets[i % 20], crypto.randomUUID(), key, sent)));
-  await db.prepare("UPDATE attempts SET verdict='right',source='judge'").run();
+  await db.batch(keys.map((key, i) => db.prepare(`INSERT INTO attempts(member,target,request,photo,sent,verdict,source,score_tenths)
+    VALUES (?,?,?,?,?,'right','judge',725)`).bind(ids[i % 30], targets[Math.floor(i / 30) % 20], crypto.randomUUID(), key, sent)));
   for (let i = 0; i < keys.length; i += 25) {
     await Promise.all(keys.slice(i, i + 25).map(key => bucket.put(key, 'seed photo')));
   }
@@ -386,6 +502,9 @@ test('measure the Paid event budget and keep member history reads bounded at 1,0
   const override = await metered(officer, `/attempts/${ownSeq}`, 200, { verdict: 'wrong' });
   const memberFull = await metered(member, '/state', 200);
   const officerFull = await metered(officer, '/state', 200);
+  const oldRanking = await db.prepare('SELECT id,nickname,solved FROM ranking ORDER BY solved DESC,finished,nickname').all();
+  const newRanking = await db.prepare('SELECT id,nickname,solved,total FROM score_ranking ORDER BY total DESC,finished,nickname').all();
+  assert.ok(newRanking.meta.rows_read <= oldRanking.meta.rows_read, 'scoring does not add ranking reads on the same workload');
   const current = await memberFull.response.json() as Hunt;
   assert.equal(current.attempts.find(attempt => attempt.seq === ownSeq)?.verdict, 'wrong');
   assert.ok(current.attempts.every(attempt => attempt.member === initialMember.self?.id));
@@ -469,7 +588,7 @@ test('target deletion rechecks the exact answers the officer confirmed', async t
   assert.equal(confirmation.count, 1);
   assert.equal((await member.state()).ranking[0].solved, 1);
   const later = await join('Later');
-  await later.post(`/attempts/${target}/${crypto.randomUUID()}`, photo);
+  await later.post(`/attempts/${target}/${crypto.randomUUID()}`, await distinctPhoto(9));
   const reconfirm = await officer.request(remove, confirmation);
   assert.equal(reconfirm.status, 409);
   const current = await reconfirm.json();
@@ -512,10 +631,11 @@ test('the member can distinguish Images quota exhaustion from a broken photo', a
   const member = await join('Player');
   const upload = `/attempts/${target}/${crypto.randomUUID()}`;
   const quota = await member.request(upload, photo, { 'x-storage-fault': 'images:quota' });
-  const invalid = await member.request(upload, Buffer.from('not an image'));
+    const invalid = await member.request(upload, Buffer.from('not an image'));
   assert.equal(quota.status, 503);
   assert.match((await quota.json()).error, /額度/);
   assert.equal(invalid.status, 415);
+  assert.deepEqual((await member.state()).attempts, []);
 });
 
 for (const kind of ['attempt', 'target'] as const) {
@@ -533,7 +653,8 @@ for (const kind of ['attempt', 'target'] as const) {
       const phone = kind === 'attempt' ? await join('Uploader') : officer;
       const id = crypto.randomUUID();
       const path = kind === 'attempt' ? `/attempts/${target}/${id}` : `/targets/${id}?area=new`;
-      const result = await phone.request(path, photo, { 'x-storage-fault': fault });
+      const image = await distinctPhoto(32);
+      const result = await phone.request(path, image, { 'x-storage-fault': fault });
       const succeeds = fault === 'before:get' || fault === 'sweep:put';
       const status = succeeds ? 200 : fault === 'expire:attempt' ? 429 : 503;
       assert.equal(result.status, status, `${fault}: ${await result.text()}`);
@@ -547,7 +668,7 @@ for (const kind of ['attempt', 'target'] as const) {
         assert.equal(addedKeys.length, 1);
         expected.push(addedKeys[0]);
       }
-      if (fault === `after:${kind}`) await phone.post(path, photo);
+      if (fault === `after:${kind}`) await phone.post(path, image);
       assert.equal((await sweep()).status, 204);
       assert.deepEqual(await keys(), expected.sort(), 'R2 retains exactly the photos with D1 references');
       if (recorded) {
@@ -588,7 +709,7 @@ for (const fault of ['before:remove', 'after:remove', 'before:list', 'before:ref
     const { addTarget, join, officer, keys, sweep } = await storageEvent(t);
     const target = await addTarget();
     const players = [await join('Keeper'), await join('Remove me')];
-    for (const player of players) await player.post(`/attempts/${target}/${crypto.randomUUID()}`, photo);
+    for (const [i, player] of players.entries()) await player.post(`/attempts/${target}/${crypto.randomUUID()}`, await distinctPhoto(i));
     const id = (await players[1].state()).self!.id;
     const original = await keys();
     const removed = fault !== 'before:remove';
