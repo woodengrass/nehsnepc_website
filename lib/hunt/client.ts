@@ -4,11 +4,14 @@ export const api = process.env.NODE_ENV === 'development'
   ? process.env.NEXT_PUBLIC_HUNT_API || 'http://127.0.0.1:8787'
   : 'https://hunt-api.nehsnepc.com';
 
-export async function request(path: string, data?: object): Promise<void> {
+export async function request(path: string, data?: object, originalPhoto?: string): Promise<void> {
   const image = data instanceof Blob;
   await send(path, {
     method: 'POST',
-    headers: { 'Content-Type': image ? 'image/jpeg' : 'application/json' },
+    headers: {
+      'Content-Type': image ? 'image/jpeg' : 'application/json',
+      ...(originalPhoto && { 'X-Original-Photo': originalPhoto }),
+    },
     body: image ? data : JSON.stringify(data ?? {}),
   });
 }
