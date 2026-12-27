@@ -34,13 +34,17 @@ function pixels(buffer: ArrayBuffer) {
   throw invalid();
 }
 
-export async function photo(req: Request, env: Env) {
+export function photoBody(req: Request) {
   const length = Number(req.headers.get('content-length'));
   if (!req.body || req.headers.get('content-type') !== 'image/jpeg' || !length || length > 4 * 1024 * 1024) {
     throw invalid();
   }
+  return req.body;
+}
+
+export async function transcode(body: ReadableStream<Uint8Array>, env: Env) {
   try {
-    const output = await env.IMAGES.input(req.body)
+    const output = await env.IMAGES.input(body)
       .transform({ width: 960, height: 960, fit: 'scale-down' })
       .output({ format: 'image/webp', anim: false, quality: 82 });
     return pixels(await output.response().arrayBuffer());
@@ -50,6 +54,10 @@ export async function photo(req: Request, env: Env) {
     }
     throw invalid();
   }
+}
+
+export function photo(req: Request, env: Env) {
+  return transcode(photoBody(req), env);
 }
 
 export async function serve(env: Env, key: string | null) {

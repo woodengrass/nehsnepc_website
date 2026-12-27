@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { api, HuntRequestError, preparePhoto, progress, request } from '@/lib/hunt/client';
-import { verdicts, type Attempt, type Hunt, type Target, type TargetConfirmation } from '@/lib/hunt/contract';
+import { attemptLimit, countingScore, verdicts, type Attempt, type Hunt, type Target, type TargetConfirmation, type Verdict } from '@/lib/hunt/contract';
 import styles from './hunt.module.css';
 
 type Refresh = () => Promise<void>;
@@ -11,7 +11,11 @@ const phases = { waiting: '尚未開始', open: '活動進行中', closed: '活�
 const number = (n: number) => String(n).padStart(2, '0');
 const date = (ms: number) => new Date(ms + 8 * 3600000).toISOString().slice(0, 16);
 const time = (ms: number) => date(ms).slice(5).replace('T', ' ');
-const result = (a: Attempt) => a.source === 'judging' ? '比對中…' : verdicts[a.verdict];
+function result(a: Attempt) {
+  if (a.source === 'judging') return '比對中…';
+  const label = verdicts[a.verdict];
+  return a.score != null ? `${label} · 角度 ${a.score} 分` : a.verdict === 'review' ? label : `${label} · 未評分`;
+}
 
 function HuntForm({ children, label, submit, refresh, clear = false }: {
   children: ReactNode;
@@ -58,7 +62,7 @@ function Login({ refresh }: { refresh: Refresh }) {
     <section className={styles.login}>
       <div>
         <h2>在校園裡，找到同一個角度。</h2>
-        <p>依照照片和搜尋範圍找出目標。物品相同、角度接近就能得分。可以重拍，每次請間隔三秒。</p>
+        <p>依照照片和搜尋範圍找出目標。物品相同且角度達 {countingScore} 分才計分，每題取最高有效分數。每題最多上傳 {attemptLimit} 張不同照片，每次請間隔三秒。</p>
         <p className={styles.note}>暱稱會列在排行榜上。請避開人臉與個資，照片交由 OpenAI 比對，只有本人與幹部可在本站查看。社員照片於活動結束 30 天後刪除。</p>
       </div>
       <div>
@@ -99,7 +103,10 @@ function Upload({ target, refresh, onTargetRemoved }: {
     const path = target ? `/attempts/${target.id}/${id.current}`
       : `/targets/${id.current}?area=${encodeURIComponent(String(data.get('area')))}`;
     try {
-      await request(path, photo);
+      // Hash the selected file before browser-specific resizing and JPEG encoding.
+      const original = target ? Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', await file.arrayBuffer())),
+        byte => byte.toString(16).padStart(2, '0')).join('') : undefined;
+      await request(path, photo, original);
     } catch (error) {
       if (!(error instanceof HuntRequestError) || error.status !== 410 || !onTargetRemoved) throw error;
       onTargetRemoved(error.message);
@@ -119,13 +126,13 @@ function Upload({ target, refresh, onTargetRemoved }: {
 function Member({ hunt, refresh }: { hunt: Hunt; refresh: Refresh }) {
   const self = hunt.self!;
   const [message, setMessage] = useState('');
-  const solved = hunt.ranking.find(row => row.id === self.id)?.solved ?? 0;
+  const rank = hunt.ranking.find(row => row.id === self.id);
   return (
     <>
       <div className={styles.identity}>
         <div className={styles.row}>
           <strong>{self.nickname}</strong>
-          {hunt.phase !== 'waiting' && <span>已完成 {solved} / {hunt.targets.length}</span>}
+          {hunt.phase !== 'waiting' && <span>總分 {rank?.total ?? 0} 分 · 已完成 {rank?.solved ?? 0} / {hunt.targets.length}</span>}
         </div>
         <code aria-label="我的個人代碼">{self.code.match(/.{4}/g)?.join('-')}</code>
         <p>請截圖保存個人代碼，換手機或領獎時出示。勿分享給他人。</p>
@@ -136,23 +143,27 @@ function Member({ hunt, refresh }: { hunt: Hunt; refresh: Refresh }) {
           <summary>排行榜 · {hunt.ranking.length} 人</summary>
           <ol>{hunt.ranking.map((r, i) => (
             <li key={r.id} className={styles.row}>
-              <span>{number(i + 1)}　{r.nickname}</span><span>{r.solved} / {hunt.targets.length}</span>
+              <span>{number(i + 1)}　{r.nickname}</span><span>{r.total} 分</span>
             </li>
           ))}</ol>
-          <p className={styles.note}>同分時，以最早交齊答對照片的人優先。</p>
+          <p className={styles.note}>每題最高有效分數加總，同分時先達到該總分者優先。</p>
         </details>
         <div className={styles.targets}>
           {hunt.targets.map((target, i) => {
             const attempts = hunt.attempts.filter(a => a.target === target.id);
             const latest = attempts[0];
+            const available = Math.max(0, attemptLimit - attempts.length);
+            const scores = attempts.flatMap(a => a.score == null ? [] : [a.score]);
             return (
               <article key={target.id} aria-labelledby={target.id}>
                 <h2 id={target.id}><span>{number(i + 1)}</span>{target.area}</h2>
                 <Photo path={`/targets/${target.id}`} alt={`目標：${target.area}`} />
                 <p role="status">{latest ? result(latest) : '尚未作答'}</p>
-                {latest && latest.verdict !== 'right' && attempts.some(a => a.verdict === 'right') &&
-                  <p>已有答對的照片，這題仍計分。</p>}
-                {hunt.phase === 'open' && <Upload target={target} refresh={refresh} onTargetRemoved={setMessage} />}
+                <p>本題最高角度分數：{scores.length ? `${Math.max(...scores)} 分` : '—'}</p>
+                {hunt.phase === 'open' && <>
+                  <p>本題剩餘 {available} 次上傳</p>
+                  {available > 0 && <Upload target={target} refresh={refresh} onTargetRemoved={setMessage} />}
+                </>}
                 {latest && <details>
                   <summary>我的紀錄 · {attempts.length} 次</summary>
                   {attempts.map(a => <figure key={a.seq}>
@@ -170,6 +181,27 @@ function Member({ hunt, refresh }: { hunt: Hunt; refresh: Refresh }) {
   );
 }
 
+function ReviewDecision({ attempt, refresh }: { attempt: Attempt; refresh: Refresh }) {
+  const [verdict, setVerdict] = useState(attempt.verdict);
+  const needsScore = verdict === 'right' || verdict === 'angle';
+  return (
+    <HuntForm label="儲存判定" refresh={refresh} submit={data => request(`/attempts/${attempt.seq}`, {
+      verdict, score: needsScore ? Number(data.get('score')) : verdict === 'wrong' ? 0 : null,
+    })}>
+      <label>判定結果
+        <select name="verdict" value={verdict} onChange={e => setVerdict(e.target.value as Verdict)}>
+          {Object.entries(verdicts).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+        </select>
+      </label>
+      {needsScore && <label>角度分數
+        <input name="score" type="number" inputMode="decimal" step="0.1" required
+          min={verdict === 'right' ? countingScore : 0} max={verdict === 'right' ? 100 : countingScore - 0.1}
+          defaultValue={attempt.score ?? ''} />
+      </label>}
+    </HuntForm>
+  );
+}
+
 function Review({ attempt, target, expired, refresh }: {
   attempt: Attempt; target: Target; expired: boolean; refresh: Refresh;
 }) {
@@ -182,14 +214,7 @@ function Review({ attempt, target, expired, refresh }: {
           <figure><figcaption>目標</figcaption><Photo path={`/targets/${target.id}`} alt={`目標：${target.area}`} /></figure>
           <figure><figcaption>社員作品</figcaption><Photo path={`/attempts/${attempt.seq}`} alt="社員作品" /></figure>
         </div>
-        <HuntForm label="儲存判定" refresh={refresh}
-          submit={data => request(`/attempts/${attempt.seq}`, { verdict: data.get('verdict') })}>
-          <label>判定結果
-            <select name="verdict" key={attempt.verdict} defaultValue={attempt.verdict}>
-              {Object.entries(verdicts).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
-            </select>
-          </label>
-        </HuntForm>
+        <ReviewDecision key={`${attempt.verdict}:${attempt.score}`} attempt={attempt} refresh={refresh} />
       </>}
     </article>
   );
@@ -263,7 +288,7 @@ function Officer({ hunt, refresh }: { hunt: Hunt; refresh: Refresh }) {
           const pending = work.filter(a => a.verdict === 'review' && a.source !== 'judging').length;
           return (
             <details key={member.id}>
-              <summary>{number(i + 1)}　{member.nickname}　{member.solved} / {targets.length}
+              <summary>{number(i + 1)}　{member.nickname}　{member.total} 分 · {member.solved} / {targets.length}
                 {pending > 0 && <strong>　待確認 {pending}</strong>}
               </summary>
               <p>領獎核對 · 代碼末四碼 {member.suffix}</p>

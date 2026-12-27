@@ -1,7 +1,7 @@
-import { verdicts, type Hunt, type Target, type Attempt, type TargetConfirmation } from '../lib/hunt/contract';
+import { attemptLimit, countingScore, verdicts, type Hunt, type Target, type Attempt, type TargetConfirmation } from '../lib/hunt/contract';
 import { fields, login, Problem, viewer, type Viewer } from './auth';
 import { judge } from './judge';
-import { photo, photoCanPublish, purge, serve, stagePhoto, sweepUnreferencedPhotos } from './photos';
+import { photo, photoBody, photoCanPublish, purge, serve, stagePhoto, sweepUnreferencedPhotos, transcode } from './photos';
 
 const retention = 30 * 86400000;
 const missing = () => new Problem(404, '找不到這筆資料。');
@@ -21,13 +21,13 @@ function phase(event: Hunt['event'], now: number): Hunt['phase'] {
 async function state(env: Env, user: Viewer, event: Hunt['event'], status: Hunt['phase']) {
   const result: Hunt = { ...user, event, phase: status, targets: [], attempts: [], ranking: [] };
   if (user.role === 'guest' || (user.self && status === 'waiting')) return Response.json(result);
-  const columns = `a.seq,a.member,a.target,a.sent,a.verdict,
+  const columns = `a.seq,a.member,a.target,a.sent,a.verdict,a.score_tenths / 10.0 AS score,
     CASE WHEN a.source='judging' AND a.sent<? THEN 'judge' ELSE a.source END AS source`;
   const cutoff = Date.now() - 25000;
   const rankingStatement = env.DB.prepare(user.self
-    ? 'SELECT id,nickname,solved FROM ranking ORDER BY solved DESC,finished,nickname'
-    : `SELECT r.id,r.nickname,solved,substr(m.code,-4) AS suffix FROM ranking r JOIN members m ON m.id=r.id
-         ORDER BY solved DESC,finished,r.nickname`);
+    ? 'SELECT id,nickname,solved,total FROM score_ranking ORDER BY total DESC,finished,nickname'
+    : `SELECT r.id,r.nickname,solved,total,substr(m.code,-4) AS suffix FROM score_ranking r JOIN members m ON m.id=r.id
+          ORDER BY total DESC,finished,r.nickname`);
   const attemptsQuery = `SELECT ${columns} FROM attempts a`;
   const [targets, attempts, ranking] = await env.DB.batch([
     env.DB.prepare('SELECT id,area FROM targets ORDER BY rowid'),
@@ -74,6 +74,13 @@ async function addTarget(req: Request, env: Env, id: string, area?: string) {
   return Response.json({});
 }
 
+// When both original files are known, a lossy browser conversion must not
+// collapse two different captures into one. Old clients only supply the JPEG.
+const duplicatePhoto = `(EXISTS (SELECT 1 FROM attempts WHERE target=? AND jpeg_hash=?
+                                AND (original_hash IS NULL OR ? IS NULL))
+  OR EXISTS (SELECT 1 FROM attempts WHERE target=? AND original_hash=?))`;
+const attemptsUsed = '(SELECT COUNT(*) FROM attempts WHERE member=? AND target=?)';
+
 async function submit(req: Request, env: Env, ctx: ExecutionContext, member: string, target: string, request: string) {
   const previous = env.DB.prepare('SELECT seq FROM attempts WHERE member=? AND request=?').bind(member, request);
   const existing = await previous.first();
@@ -81,27 +88,68 @@ async function submit(req: Request, env: Env, ctx: ExecutionContext, member: str
   const reference = await env.DB.prepare('SELECT photo FROM targets WHERE id=?').bind(target).first<string>('photo');
   if (!reference) throw targetRemoved();
 
-  // Concurrent retries own distinct R2 objects. Only the winning insert may start a comparison.
-  const bytes = await photo(req, env);
+  photoBody(req); // Reject missing, oversized or unsupported bodies before buffering.
+  const jpeg = await req.arrayBuffer();
+  const jpegHash = new Uint8Array(await crypto.subtle.digest('SHA-256', jpeg)).toHex();
+  const original = req.headers.get('X-Original-Photo');
+  const originalHash = original && /^[0-9a-f]{64}$/.test(original) ? original : null;
+  const fingerprints = [target, jpegHash, originalHash, target, originalHash] as const;
+  const duplicate = () => new Problem(409, '這張照片已上傳過，未扣除次數。');
+  if (await env.DB.prepare(`SELECT ${duplicatePhoto} AS duplicate`).bind(...fingerprints).first('duplicate')) {
+    const replay = await previous.first();
+    if (replay) return Response.json(replay);
+    throw duplicate();
+  }
+  const bytes = await transcode(new Blob([jpeg]).stream(), env);
   const { key, publishBy } = await stagePhoto(env, `members/${member}/`, bytes);
+  if (req.signal.aborted) throw new Problem(499, '連線中斷，這張照片尚未送出。');
   const now = Date.now();
-  const seq = await env.DB.prepare(`INSERT INTO attempts(member,target,request,photo,sent)
-     SELECT ?,?,?,?,? WHERE ${photoCanPublish} AND EXISTS (SELECT 1 FROM members WHERE id=?)
-    AND EXISTS (SELECT 1 FROM targets WHERE id=?)
-    AND EXISTS (SELECT 1 FROM event WHERE start<=? AND end>?)
-    AND NOT EXISTS (SELECT 1 FROM attempts WHERE member=? AND target=? AND sent>?)
-    ON CONFLICT(member,request) DO NOTHING RETURNING seq`)
-     .bind(member, target, request, key, now, publishBy, member, target, now, now, member, target, now - 3000).first<number>('seq');
+  // Check the cap and both fingerprints in the same write that records the
+  // photo. Concurrent uploads have distinct R2 objects; only the winner is judged.
+  const seq = await env.DB.prepare(`INSERT INTO attempts(member,target,request,photo,sent,jpeg_hash,original_hash)
+     SELECT ?,?,?,?,?,?,? WHERE ${photoCanPublish} AND EXISTS (SELECT 1 FROM members WHERE id=?)
+     AND EXISTS (SELECT 1 FROM targets WHERE id=?)
+     AND EXISTS (SELECT 1 FROM event WHERE start<=? AND end>?)
+     AND NOT ${duplicatePhoto} AND ${attemptsUsed} < ?
+     AND NOT EXISTS (SELECT 1 FROM attempts WHERE member=? AND target=? AND sent>?)
+     ON CONFLICT(member,request) DO NOTHING RETURNING seq`)
+     .bind(member, target, request, key, now, jpegHash, originalHash, publishBy, member, target, now, now,
+       ...fingerprints, member, target, attemptLimit, member, target, now - 3000).first<number>('seq');
   if (!seq) {
     const replay = await previous.first();
     if (replay) return Response.json(replay);
     if (!await env.DB.prepare('SELECT 1 FROM targets WHERE id=?').bind(target).first()) throw targetRemoved();
+    const refusal = await env.DB.prepare(`SELECT ${duplicatePhoto} AS duplicate, ${attemptsUsed} AS used`)
+      .bind(...fingerprints, member, target).first<{ duplicate: number; used: number }>();
+    if (refusal?.duplicate) throw duplicate();
+    if ((refusal?.used ?? 0) >= attemptLimit) throw new Problem(429, `這題已用完 ${attemptLimit} 次上傳。`);
     throw new Problem(429, '請確認活動仍開放，間隔三秒再上傳。');
   }
   const work = judge(env, seq, reference, bytes);
   ctx.waitUntil(work);
   if (!await work && !await env.DB.prepare('SELECT 1 FROM targets WHERE id=?').bind(target).first()) throw targetRemoved();
   return Response.json({ seq });
+}
+
+async function override(req: Request, env: Env, seq: string) {
+  const { verdict, score } = await fields(req);
+  if (typeof verdict !== 'string' || !Object.hasOwn(verdicts, verdict)) throw new Problem(400, '請選擇結果。');
+
+  // The previous site sends only a verdict. Keep its edits working during rollout.
+  let scoreTenths: number | null = null;
+  if (verdict === 'wrong') scoreTenths = 0;
+  if (score !== undefined && (verdict === 'right' || verdict === 'angle')) {
+    if (typeof score !== 'number' || score !== Math.round(score * 10) / 10 || score < 0 || score > 100 ||
+        (verdict === 'right') !== (score >= countingScore)) {
+      throw new Problem(400, `請填寫 0 到 100 的角度分數，最多一位小數；答對須達 ${countingScore} 分。`);
+    }
+    scoreTenths = Math.round(score * 10);
+  }
+  const saved = await env.DB.prepare(`UPDATE attempts SET
+    score_tenths=CASE WHEN ? AND verdict=? AND verdict IN ('right','angle') THEN score_tenths ELSE ? END,
+    verdict=?,source='officer' WHERE seq=?`)
+    .bind(score === undefined, verdict, scoreTenths, verdict, seq).run();
+  if (!saved.meta.changes) throw missing();
 }
 
 async function route(req: Request, env: Env, ctx: ExecutionContext) {
@@ -154,11 +202,7 @@ async function route(req: Request, env: Env, ctx: ExecutionContext) {
   } else if (target && event) {
     return addTarget(req, env, target[1], url.searchParams.get('area')?.trim());
   } else if (attempt) {
-    const { verdict } = await fields(req);
-    if (typeof verdict !== 'string' || !Object.hasOwn(verdicts, verdict)) throw new Problem(400, '請選擇結果。');
-    const saved = await env.DB.prepare("UPDATE attempts SET verdict=?,source='officer' WHERE seq=?")
-      .bind(verdict, attempt[1]).run();
-    if (!saved.meta.changes) throw missing();
+    await override(req, env, attempt[1]);
   } else {
     const remove = path.match(/^\/remove\/([\da-f-]{36})$/);
     if (!remove) throw missing();
@@ -181,7 +225,7 @@ export default {
     response.headers.set('Access-Control-Allow-Origin', env.SITE);
     response.headers.set('Access-Control-Allow-Credentials', 'true');
     response.headers.set('Access-Control-Allow-Methods', 'GET, POST');
-    response.headers.set('Access-Control-Allow-Headers', 'Content-Type');
+    response.headers.set('Access-Control-Allow-Headers', 'Content-Type, X-Original-Photo');
     response.headers.set('Vary', 'Origin');
     response.headers.set('Cache-Control', 'private, no-store');
     response.headers.set('X-Content-Type-Options', 'nosniff');
